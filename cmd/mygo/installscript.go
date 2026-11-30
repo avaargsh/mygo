@@ -316,7 +316,7 @@ linux() {
 	fi
 	# Move to the parent using the final basename. If another install fills
 	# app_dir, mv must not treat that bundle as a directory to move into.
-	mv "$new_bundle" "$local_dir" || fail "could not put the new installation in place"
+	move_linux_bundle "$new_bundle" "$local_dir" || fail "could not put the new installation in place"
 	installed=yes
 
 	mkdir -p "$data_home/applications"
@@ -376,6 +376,11 @@ linux() {
 	fi
 {{- end}}
 }
+# No-clobber mv can return success without moving the source. Check both
+# the status and the source path; never replace a competing directory.
+move_linux_bundle() {
+	mv -n "$1" "$2" && [ ! -e "$1" ] && [ ! -L "$1" ]
+}
 # Restore after placement failure, or preserve the previous bundle if
 # launcher registration fails after successful placement.
 cleanup_linux_install() {
@@ -386,7 +391,7 @@ cleanup_linux_install() {
 			echo "install.sh: launcher registration was incomplete; the previous installation is still at $old_bundle" >&2
 			return 0
 		fi
-		if [ -e "$app_dir" ] || [ -L "$app_dir" ] || ! mv "$old_bundle" "$local_dir"; then
+		if [ -e "$app_dir" ] || [ -L "$app_dir" ] || ! move_linux_bundle "$old_bundle" "$local_dir"; then
 			echo "install.sh: could not restore the previous installation; it is still at $old_bundle" >&2
 			return 0
 		fi
