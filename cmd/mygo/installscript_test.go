@@ -238,6 +238,10 @@ func TestInstallScript(t *testing.T) {
 	failReplacement := `#!/bin/sh
 case "$1" in
   */new|*/new/my-app.app|*/.my-app.app.install)
+    if [ "${MYGO_TEST_INTERRUPT_UPGRADE:-}" = 1 ]; then
+      kill -TERM "$PPID" || exit 74
+      exit 73
+    fi
     if [ -z "${MYGO_TEST_COMPETING_APP:-}" ]; then
       exit 73
     fi
@@ -260,6 +264,22 @@ exec "$MYGO_TEST_REAL_MV" "$@"
 	installed("1.0.0")
 	if got, err := exec.Command(filepath.Join(binDir, "my-app")).Output(); err != nil || string(got) != "1.0.0\n" {
 		t.Fatalf("old command after failed upgrade = %q, %v", got, err)
+	}
+
+	// Interrupt the installer after it has moved the previous bundle but
+	// before placing the new one. Its EXIT trap must restore the old app.
+	t.Setenv("MYGO_TEST_INTERRUPT_UPGRADE", "1")
+	out, upgradeErr = exec.Command("sh", alone, upgrade).CombinedOutput()
+	t.Setenv("MYGO_TEST_INTERRUPT_UPGRADE", "")
+	if upgradeErr == nil {
+		t.Fatalf("interrupted upgrade unexpectedly succeeded:\n%s", out)
+	}
+	installed("1.0.0")
+	if got, err := exec.Command(filepath.Join(binDir, "my-app")).Output(); err != nil || string(got) != "1.0.0\n" {
+		t.Fatalf("old command after interrupted upgrade = %q, %v", got, err)
+	}
+	if stages, err := filepath.Glob(filepath.Join(home, ".local", ".my-app.app.install.*")); err != nil || len(stages) != 0 {
+		t.Fatalf("interrupted upgrade left transaction directories: %v, %v", stages, err)
 	}
 
 	// A competing placement after the old bundle is moved must not make
