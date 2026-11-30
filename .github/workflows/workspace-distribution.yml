@@ -153,3 +153,30 @@ jobs:
             apps/workspace/cmd/mygo/dist/linux-amd64/SHA256SUMS
             apps/workspace/cmd/mygo/dist/linux-amd64/GO-BUILD-INFO.txt
           if-no-files-found: error
+      - name: Record verified Preview candidate provenance
+        if: ${{ success() && ((github.event_name == 'pull_request' && github.head_ref == 'test/workspace-installed-search' && github.event.pull_request.head.repo.full_name == github.repository) || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/test/workspace-installed-search')) }}
+        working-directory: apps/workspace/cmd/mygo/dist/linux-amd64
+        run: |
+          set -euo pipefail
+          test "$MYGO_VERIFY_INSTALLED_SEARCH" = true
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          sha256sum -c SHA256SUMS
+          printf 'kind=preview-acceptance-only\ncommit=%s\ntree=%s\nrun_id=%s\nrun_attempt=%s\nevent=%s\ngo=%s\n' \
+            "$(git rev-parse HEAD)" "$(git rev-parse 'HEAD^{tree}')" \
+            "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_EVENT_NAME" "$(go env GOVERSION)" > PREVIEW-PROVENANCE.txt
+          sha256sum PREVIEW-PROVENANCE.txt >> SHA256SUMS
+          sha256sum -c SHA256SUMS
+      - name: Upload Preview candidate for manual acceptance (not a release)
+        if: ${{ success() && ((github.event_name == 'pull_request' && github.head_ref == 'test/workspace-installed-search' && github.event.pull_request.head.repo.full_name == github.repository) || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/test/workspace-installed-search')) }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: mygo-workspace-preview-linux-amd64-${{ github.sha }}-${{ github.run_attempt }}
+          retention-days: 7
+          path: |
+            apps/workspace/cmd/mygo/dist/linux-amd64/mygo-workspace_0.1.0_amd64.deb
+            apps/workspace/cmd/mygo/dist/linux-amd64/mygo-workspace-0.1.0-linux-amd64.tar.gz
+            apps/workspace/cmd/mygo/dist/linux-amd64/install.sh
+            apps/workspace/cmd/mygo/dist/linux-amd64/SHA256SUMS
+            apps/workspace/cmd/mygo/dist/linux-amd64/GO-BUILD-INFO.txt
+            apps/workspace/cmd/mygo/dist/linux-amd64/PREVIEW-PROVENANCE.txt
+          if-no-files-found: error
