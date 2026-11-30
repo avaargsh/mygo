@@ -152,8 +152,13 @@ func (c *Client) Complete(ctx context.Context, apiKey string, messages []Message
 		return Completion{}, errors.New("invalid model response")
 	}
 	choice := result.Choices[0]
-	if choice.Message.Role != "assistant" || choice.Message.Content == nil || len(choice.Message.ToolCalls) > 0 || (len(choice.Message.FunctionCall) > 0 && string(choice.Message.FunctionCall) != "null") || choice.FinishReason == "tool_calls" || choice.FinishReason == "function_call" {
+	if choice.Message.Role != "assistant" || choice.Message.Content == nil || len(choice.Message.ToolCalls) > 0 || (len(choice.Message.FunctionCall) > 0 && string(choice.Message.FunctionCall) != "null") {
 		return Completion{}, errors.New("unsupported model response")
+	}
+	switch choice.FinishReason {
+	case "stop", "length", "content_filter":
+	default:
+		return Completion{}, errors.New("unsupported model finish reason")
 	}
 	return Completion{Text: *choice.Message.Content, FinishReason: choice.FinishReason}, nil
 }
