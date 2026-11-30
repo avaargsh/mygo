@@ -49,3 +49,21 @@ func TestSearchCollectCompletedRequest(t *testing.T) {
 		t.Fatalf("completed result not collected: %+v", f.result)
 	}
 }
+
+func TestSearchCancelDiscardsCompletedButUncollectedResult(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan searchResult, 1)
+	done <- searchResult{hits: []xerj.Hit{{Text: "obsolete"}}}
+	close(done)
+	f := &searchSession{pending: done, cancel: cancel}
+	f.stop()
+	f.collect()
+	if ctx.Err() != context.Canceled || f.pending != nil || f.draining != nil || f.result != nil {
+		t.Fatal("completed canceled result became visible or left a drain fence")
+	}
+	f.start(nil)
+	if f.result == nil || f.result.err == nil {
+		t.Fatal("replacement validation remained blocked")
+	}
+}
