@@ -236,7 +236,9 @@ func TestInstallScript(t *testing.T) {
 	}
 	mv := filepath.Join(bin, "mv")
 	failReplacement := `#!/bin/sh
-case "$1" in
+source=$1
+if [ "$source" = -n ]; then source=$2; fi
+case "$source" in
   */new|*/new/my-app.app|*/.my-app.app.install)
     if [ "${MYGO_TEST_INTERRUPT_UPGRADE:-}" = 1 ]; then
       kill -TERM "$PPID" || exit 74
@@ -246,7 +248,9 @@ case "$1" in
       exit 73
     fi
     mkdir "$MYGO_TEST_COMPETING_APP" || exit 75
-    printf '%s' competing >"$MYGO_TEST_COMPETING_APP/my-app"
+    if [ "${MYGO_TEST_EMPTY_COMPETING_APP:-}" != 1 ]; then
+      printf '%s' competing >"$MYGO_TEST_COMPETING_APP/my-app"
+    fi
     ;;
 esac
 exec "$MYGO_TEST_REAL_MV" "$@"
@@ -286,9 +290,6 @@ exec "$MYGO_TEST_REAL_MV" "$@"
 	// mv nest the staged bundle inside the new destination and report success.
 	t.Setenv("MYGO_TEST_COMPETING_APP", appDir)
 	out, upgradeErr = exec.Command("sh", alone, upgrade).CombinedOutput()
-	if err := os.Remove(mv); err != nil {
-		t.Fatal(err)
-	}
 	if upgradeErr == nil {
 		t.Fatalf("upgrade over a competing bundle reported success:\n%s", out)
 	}
@@ -303,6 +304,32 @@ exec "$MYGO_TEST_REAL_MV" "$@"
 		t.Fatalf("expected one reported previous bundle, got %v, %v:\n%s", backups, err, out)
 	}
 	if err := os.RemoveAll(appDir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(backups[0], appDir); err != nil {
+		t.Fatal(err)
+	}
+	installed("1.0.0")
+
+	// An empty competing directory must also be preserved: GNU mv without
+	// no-clobber can replace an empty directory and report success.
+	t.Setenv("MYGO_TEST_EMPTY_COMPETING_APP", "1")
+	out, upgradeErr = exec.Command("sh", alone, upgrade).CombinedOutput()
+	t.Setenv("MYGO_TEST_EMPTY_COMPETING_APP", "")
+	if err := os.Remove(mv); err != nil {
+		t.Fatal(err)
+	}
+	if upgradeErr == nil {
+		t.Fatalf("upgrade over an empty competing directory reported success:\n%s", out)
+	}
+	if entries, err := os.ReadDir(appDir); err != nil || len(entries) != 0 {
+		t.Fatalf("upgrade changed the empty competing directory: %v, %v", entries, err)
+	}
+	backups, err = filepath.Glob(filepath.Join(home, ".local", ".my-app.app.install.*", "previous", "my-app.app"))
+	if err != nil || len(backups) != 1 || !strings.Contains(string(out), backups[0]) {
+		t.Fatalf("expected one reported previous bundle, got %v, %v:\n%s", backups, err, out)
+	}
+	if err := os.Remove(appDir); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Rename(backups[0], appDir); err != nil {
