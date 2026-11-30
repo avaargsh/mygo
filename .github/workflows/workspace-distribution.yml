@@ -12,6 +12,7 @@ on:
       - 'apps/workspace/core/**'
       - 'plugins/xerj/**'
       - 'apps/workspace/probe-installed-search-linux.py'
+      - 'apps/workspace/check-required-go-tests.py'
       - 'apps/workspace/smoke-install-linux.sh'
       - 'apps/workspace/smoke-search-xerj-linux.sh'
   workflow_dispatch:
@@ -65,6 +66,21 @@ jobs:
           go mod verify
       - name: Build Linux packages
         run: go run ./cmd/mygo build -platform linux/amd64 apps/workspace/cmd/mygo
+      - name: Verify Workspace reliability tests actually ran
+        run: |
+          set -o pipefail
+          test "$(go env GOVERSION)" = go1.27.4
+          xvfb-run -a dbus-run-session -- go test -json -race -count=1 -timeout=5m ./apps/workspace/... | tee "$RUNNER_TEMP/workspace-tests.jsonl"
+          python3 apps/workspace/check-required-go-tests.py "$RUNNER_TEMP/workspace-tests.jsonl" \
+            github.com/egoist/mygo/apps/workspace/core::TestWorkspaceCatalogFallbackSurvivesFailedSelection \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceStartupUsesDefaultWhenSelectedWorkspaceIsMissing \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestClosingChecksDirtyWorkspaceAfterItsDirectoryIsMoved \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestSearchCancelWaitsForWorkerCleanup \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestSearchCollectCompletedRequest \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestSearchCancelDiscardsCompletedButUncollectedResult \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestSearchHTTPDrainAndRestart \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceSearchOutlivesLastTabAtDefaultSize \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceSessionManagerCanCancelHiddenSearch
       - name: Verify distribution files
         working-directory: apps/workspace/cmd/mygo/dist/linux-amd64
         run: |
@@ -105,7 +121,11 @@ jobs:
         run: |
           test "$(id -u)" != 0
           test "$(go env GOVERSION)" = go1.27.4
-          go test ./cmd/mygo -run '^(TestInstallScript|TestDebCopyright)$' -count=1
+          set -o pipefail
+          go test -json ./cmd/mygo -run '^(TestInstallScript|TestDebCopyright)$' -count=1 | tee "$RUNNER_TEMP/installer-tests.jsonl"
+          python3 apps/workspace/check-required-go-tests.py "$RUNNER_TEMP/installer-tests.jsonl" \
+            github.com/egoist/mygo/cmd/mygo::TestInstallScript \
+            github.com/egoist/mygo/cmd/mygo::TestDebCopyright
       - name: Verify apt-installed application
         run: |
           deb=apps/workspace/cmd/mygo/dist/linux-amd64/mygo-workspace_0.1.0_amd64.deb
