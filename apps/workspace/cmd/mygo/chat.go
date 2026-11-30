@@ -27,6 +27,7 @@ type chatViewSession struct {
 	confirmConnection bool
 	searchExcerpt     *chatSearchExcerpt
 	searchExcerptOpen bool
+	providerPicker    providerPicker
 }
 
 func (s *shell) chatSession() *chatViewSession {
@@ -96,6 +97,9 @@ func (s *shell) renderChat(c *ui.Context, snapshot core.WorkspaceSnapshot, paneI
 	if ch.boundEndpoint == "" {
 		ui.TextInput(c.Key("chat-endpoint"), &ch.endpoint).Label("Chat completions endpoint").Placeholder("https://host/v1/chat/completions")
 		ui.TextInput(c.Key("chat-model"), &ch.modelName).Label("Model name")
+		if !state.Active && !ch.confirmConnection {
+			s.renderProviderPicker(c, ch)
+		}
 	} else {
 		ui.Text(c, "Endpoint: "+ch.boundEndpoint)
 		ui.Text(c, "Model: "+ch.boundModel)
