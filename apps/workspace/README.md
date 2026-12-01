@@ -95,6 +95,44 @@ widgets or the Linux installer. Before release, repeat the above UI flow
 against an actual supported model server, including a failed authentication
 attempt and explicit cancellation, and record the tested artifact identity.
 
+## Opt-in real Search → Chat → archive regression (Linux x64)
+
+For headless integration acceptance, run from the repository root with the
+required Go toolchain, race-test prerequisites, Python 3, curl, and a populated
+Go module cache. Prepare the following pinned, trusted distributions first
+(including llama.cpp's accompanying shared libraries):
+
+- XERJ v1.0.0-rc.103, Linux x86_64 musl release archive
+  (`xerj-1.0.0-rc.103-x86_64-unknown-linux-musl.tar.gz`),
+  SHA-256 `cfb2b680ef0f8528c873a5056d4e1e6842b0a53b30d3ee5282dc7cb6d9dbe78b`.
+- llama.cpp b12909, Ubuntu x64 release archive
+  (`llama-b12909-bin-ubuntu-x64.tar.gz`),
+  SHA-256 `ccccd27421ff50287d7cccc4a6e333f519693cbe5077f2c6af333fc562b7457d`.
+- Qwen2.5-0.5B-Instruct Q4_0 GGUF, repository revision
+  `9217f5db79a29953eb74d5343926648285ec7e67`,
+  SHA-256 `7671c0c304e6ce5a7fc577bcb12aba01e2c155cc2efd29b2213c95b18edaf6ed`.
+
+```sh
+bash apps/workspace/smoke-search-model-linux.sh /path/to/xerj /path/to/llama-server /path/to/qwen.gguf
+```
+
+The script checks the executable and weight hashes before starting anything.
+It uses unused numeric-loopback ports, a disposable HOME, two synthetic
+documents, a generated test-only key, real lexical search and real CPU model
+inference. It removes the temporary state and stops both services on exit.
+Never substitute a production model endpoint, real credentials or user data.
+
+The regression exercises Workspace widgets through `ui.NewTester`, checks
+the exact selected excerpt sent over HTTP (not the other passage or source
+metadata), stale-result rejection, no implicit inference, archive confirmation,
+workspace isolation, and explicit restore/connection confirmation followed by
+a real second inference. It does not grade model accuracy or open a native
+window. The live test is skipped only when all four `MYGO_COMBINED_*`
+fixture variables are empty; partial or invalid configuration fails before
+network activity. Ordinary unit tests do not require either service.
+This is a local opt-in test, not a substitute for hosted CI, desktop/installer
+acceptance or independent review.
+
 ## Run from the repository root
 
 Requires the toolchain specified in the root go.mod and the platform
