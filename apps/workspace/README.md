@@ -47,6 +47,47 @@ A test-only CI run may exercise these steps without publishing a download.
 Use a distribution artifact explicitly provided for your platform; a CI
 link by itself is not an installer.
 
+## Connect a model and resume a conversation (provider candidate)
+
+The following is the intended first-use flow for the Model Provider candidate.
+It is not evidence of a published installer or successful native UI acceptance.
+
+- Start your own OpenAI-compatible server with a loaded model. For a local
+  server listening on port 8000, the endpoint is
+  `http://127.0.0.1:8000/v1/chat/completions`. Substitute the actual port
+  and path. Remote endpoints require HTTPS; MyGo does not start the server.
+- Open Chat, choose **Model providers**, enter a profile ID, display name
+  and the full chat completions endpoint. **Discover models** explicitly
+  sends one catalog request to the sibling models endpoint; use its separate
+  optional password field. Filter and select a model, or enter its exact
+  name manually if the server does not support catalog discovery.
+- For the first profile, choose **Save as default**. Choose **Use profile**
+  in the list to bind an idle, empty conversation. Enter the optional
+  inference credential separately and explicitly send a non-sensitive prompt.
+  A catalog listing alone does not establish inference readiness.
+- Save the chat archive explicitly, clear the conversation, then load the
+  archive and confirm the restored model before sending a follow-up.
+  Saving and restoring must not issue network requests. Profiles and
+  archives are local plaintext; credentials are not stored in them.
+  Do not include secrets in profile fields or chat content.
+- Reopen the workspace and verify its own saved profiles are present.
+  A separate workspace must not inherit them.
+
+For the deterministic adapter-level workflow, run from the repository root
+with its required Go toolchain:
+
+```sh
+go test -race -count=1 ./apps/workspace/adapters/model -run '^TestWorkspaceProviderWorkflow$'
+```
+
+The test uses a loopback protocol fixture and real temporary files, exercises
+model discovery, explicit profile persistence, workspace separation, SSE chat,
+archive restore and a follow-up request, and checks that fixture credentials
+are absent from persisted files. It does not run model inference, native
+widgets or the Linux installer. Before release, repeat the above UI flow
+against an actual supported model server, including a failed authentication
+attempt and explicit cancellation, and record the tested artifact identity.
+
 ## Run from the repository root
 
 Requires the toolchain specified in the root go.mod and the platform
