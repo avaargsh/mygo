@@ -75,7 +75,16 @@ func chatIdentity(ch *chatViewSession) string {
 	return ch.sessionID
 }
 
+func (s *shell) closeProviderPickers() {
+	for _, session := range s.content.SessionsForProvider("chat") {
+		if ch, ok := session.Value.(*chatViewSession); ok && ch != nil {
+			ch.providerPicker.close()
+		}
+	}
+}
+
 func (s *shell) closeChats() {
+	s.closeProviderPickers()
 	for _, session := range s.content.SessionsForProvider("chat") {
 		if ch, ok := session.Value.(*chatViewSession); ok && ch != nil {
 			ch.chat.Cancel()
@@ -93,6 +102,8 @@ func (s *shell) renderHiddenChats(c *ui.Context, snapshot core.WorkspaceSnapshot
 		if !ok || ch == nil || core.SessionOwner(snapshot, session.ID) != "" {
 			continue
 		}
+		ch.providerPicker.close()
+		ch.providerPicker.discovery.Poll()
 		ui.Row(c.Key("hidden-"+session.ID)).Gap(spaceControl).Wrap().Children(func() {
 			ui.Button(c, "Reopen "+session.Title).OnClick(func() { s.open(session.ID) })
 			if ch.chat.Snapshot().Active {

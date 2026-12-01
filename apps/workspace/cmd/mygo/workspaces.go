@@ -49,6 +49,9 @@ func (h *workspaceHost) useWorkspace(profile core.WorkspaceProfile) error {
 	if err := h.catalog.Select(profile.ID); err != nil {
 		return err
 	}
+	if h.current != nil && h.current != s {
+		h.current.closeProviderPickers()
+	}
 	h.loaded[profile.ID], h.current = s, s
 	if h.window != nil {
 		applyTheme(s.theme)
