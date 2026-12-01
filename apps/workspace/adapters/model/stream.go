@@ -15,6 +15,10 @@ import (
 const maxStreamEventBytes = 256 << 10
 const maxStreamWireBytes = 8 << 20
 
+type modelHTTPStatusError int
+
+func (e modelHTTPStatusError) Error() string { return fmt.Sprintf("model HTTP status %d", int(e)) }
+
 // Stream calls onText synchronously for each nonempty text delta. The caller
 // owns partial output on failure; a Completion is returned only after a
 // finish reason and [DONE]. Callbacks must return promptly. No tools execute.
@@ -28,7 +32,7 @@ func (c *Client) Stream(ctx context.Context, apiKey string, messages []Message, 
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return Completion{}, fmt.Errorf("model HTTP status %d", resp.StatusCode)
+		return Completion{}, modelHTTPStatusError(resp.StatusCode)
 	}
 	media, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type"))
 	if err != nil || media != "text/event-stream" {

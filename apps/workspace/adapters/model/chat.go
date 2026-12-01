@@ -3,6 +3,7 @@ package model
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -33,6 +34,8 @@ type ChatTurn struct {
 type ChatSnapshot struct {
 	Turns  []ChatTurn
 	Active bool
+	// FailureHint describes only the latest live failed generation. It is not archived.
+	FailureHint string
 }
 
 type StreamFunc func(context.Context, string, []Message, func(string) error) (Completion, error)
@@ -42,9 +45,10 @@ type StreamFunc func(context.Context, string, []Message, func(string) error) (Co
 // respect context cancellation. The optional notify callback must be fast and
 // safe to call from a worker goroutine. It is never called under the mutex.
 type ChatSession struct {
-	mu     sync.Mutex
-	turns  []ChatTurn
-	active *ChatRun
+	mu          sync.Mutex
+	turns       []ChatTurn
+	active      *ChatRun
+	failureHint string
 }
 
 // ChatRun identifies one accepted generation. Its outcome survives clearing
@@ -72,7 +76,7 @@ func (r *ChatRun) Cancel() bool {
 func (s *ChatSession) Snapshot() ChatSnapshot {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return ChatSnapshot{Turns: append([]ChatTurn(nil), s.turns...), Active: s.active != nil}
+	return ChatSnapshot{Turns: append([]ChatTurn(nil), s.turns...), Active: s.active != nil, FailureHint: s.failureHint}
 }
 
 // Start adds one user turn and starts one worker. Only completed prior turns
@@ -134,6 +138,7 @@ func (s *ChatSession) StartRun(parent context.Context, stream StreamFunc, key, p
 	ctx, cancel := context.WithCancel(parent)
 	run := &ChatRun{session: s, cancel: cancel, done: make(chan struct{}), state: ChatRunning}
 	s.active = run
+	s.failureHint = ""
 	index := len(s.turns)
 	s.turns = append(s.turns, ChatTurn{User: prompt, State: ChatRunning})
 	go s.generate(ctx, run, stream, key, messages, index, notify)
@@ -181,6 +186,9 @@ func (s *ChatSession) generate(ctx context.Context, run *ChatRun, stream StreamF
 	default:
 		turn.State, turn.FinishReason = ChatCompleted, result.FinishReason
 	}
+	if turn.State == ChatFailed {
+		s.failureHint = chatFailureHint(err)
+	}
 	run.state = turn.State
 	run.cancel = nil
 	s.active = nil
@@ -214,5 +222,31 @@ func (s *ChatSession) Clear() error {
 		return errors.New("cannot clear an active chat")
 	}
 	s.turns = nil
+	s.failureHint = ""
 	return nil
+}
+
+// Only known local status types contribute to UI diagnostics. Arbitrary stream
+// errors and provider response bodies are never shown or saved.
+func chatFailureHint(err error) string {
+	var status modelHTTPStatusError
+	if errors.As(err, &status) {
+		switch {
+		case status == 401:
+			return "Authentication failed (HTTP 401). Check your API key."
+		case status == 403:
+			return "Access denied (HTTP 403). Check model permissions."
+		case status == 404:
+			return "Model or endpoint not found (HTTP 404). Check the connection settings."
+		case status == 429:
+			return "Rate limited (HTTP 429). Wait or check your quota before retrying."
+		case status >= 500 && status <= 599:
+			return fmt.Sprintf("Model service unavailable (HTTP %d). Check the server and try again.", int(status))
+		case status >= 400 && status <= 499:
+			return fmt.Sprintf("Model request rejected (HTTP %d). Check the model and request settings.", int(status))
+		case status >= 300 && status <= 399:
+			return fmt.Sprintf("Model endpoint redirected (HTTP %d). Check the configured endpoint.", int(status))
+		}
+	}
+	return "Generation failed. Check the connection and streaming response."
 }

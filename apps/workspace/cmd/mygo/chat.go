@@ -152,6 +152,9 @@ func (s *shell) renderChat(c *ui.Context, snapshot core.WorkspaceSnapshot, paneI
 					if turn.FinishReason != "" {
 						ui.Text(c, "Finish: "+turn.FinishReason).FontSize(fontSmall)
 					}
+					if i == len(state.Turns)-1 && state.FailureHint != "" {
+						ui.Text(c, state.FailureHint).FontSize(fontSmall)
+					}
 					if turn.State == model.ChatFailed || turn.State == model.ChatCanceled {
 						ui.Text(c, "Incomplete reply; this turn is excluded from future requests.").FontSize(fontSmall)
 					}
