@@ -7,10 +7,17 @@ It does not change framework APIs or require a second module.
 
 ## Linux x64 preview: first session
 
-Use all files from the same Ubuntu x64 preview bundle. Extract the bundle
-to a folder and verify it before installing:
+These instructions describe the intended Preview first-use flow, not proof
+that a build has been published or accepted. Use a bundle from a successful
+Workspace Distribution run for the intended candidate. Extract all files
+from that one bundle and verify them before installing:
 
     sha256sum -c SHA256SUMS
+
+For a CI Preview artifact, compare `PREVIEW-PROVENANCE.txt` (commit, tree,
+run ID, attempt and Go version) with the trusted Actions run and candidate.
+Checksums alone establish file consistency, not publisher authenticity.
+Do not install an artifact from an unrelated or unverified run.
 
 Choose one install path (not both):
 
@@ -40,8 +47,8 @@ Launch **MyGo Workspace** from the application menu or run
 7. Click **Save workspace**, quit, and reopen. The split sizes, tabs,
    selection, theme and saved note return. Web navigation and terminal
    processes do not resume automatically. Search configuration/results,
-   credentials and the default Chat conversation are not part of the
-   workspace snapshot.
+   credentials and Chat transcripts are not part of the workspace snapshot.
+   To retain a conversation, explicitly save a Chat archive as described below.
 
 A test-only CI run may exercise these steps without publishing a download.
 Use a distribution artifact explicitly provided for your platform; a CI
@@ -125,11 +132,12 @@ supports creating up to 32 workspaces including Default.
 - cmd/mygo is the native UI composition root. Only the UI thread mutates
   the workspace. The workspace owns the layout and panes; layout leaves and
   pane identities must match. Tab IDs are unique across the workspace. Background services must later marshal commands to that owner.
-- The content manager registers Home, Runtime info, Notes, Browser, Terminal and Files as built-in
-  singleton sessions. Closing a tab leaves the session alive until process
-  exit; multiple views share one session. Unknown providers are rejected and
-  failed opens can be retried. Multiple instances and resourceful session
-  shutdown/suspension contracts are deferred until Browser/Terminal work.
+- The content manager registers built-in sessions, including Browser,
+  Terminal, Files, Notes, Search and Chat. Closing a tab detaches its view
+  without destroying the session. Multiple views can share a session; Chat
+  also supports independently created instances. Unknown providers are
+  rejected and failed opens can be retried. Resourceful sessions have
+  explicit release or cancellation actions; window closure requests teardown.
 - Versioned workspace snapshots round-trip layout, panes, tabs and selection;
   invalid or unknown versions are rejected. The desktop state uses validated
   versioned JSON, a 4 MiB cap and same-directory temp-file replacement;
@@ -168,7 +176,7 @@ before implementation (RED), and passed after (GREEN). The remote storage
 file blob hashes match the tested files. Tests covered disk round trip,
 replacement, invalid state, oversize input and write-failure cleanup.
 
-Full Go 1.27.3 repository builds, the native view test, existing CI,
+Full repository builds with the current Go 1.27.4 toolchain, the native view test, existing CI,
 actual desktop startup, packaging and the dual-WebView probe remain
 unverified: the local toolchain is Go 1.23.2 and cannot resolve GitHub.
 No native UI or cross-platform crash durability pass is claimed.
@@ -179,9 +187,12 @@ Open Notes from the toolbar, type Markdown source, and click Save note.
 The note is stored as UTF-8 in notes.md next to state.json (1 MiB maximum).
 Layout saving and note saving are independent. Closing and reopening the
 Notes tab in the same process retains unsaved edits; the status area offers
-Save note changes even when its tab is closed. Save before exiting: there is
-no quit confirmation or automatic draft recovery yet. On restart saved
-notes are read when their session is opened or restored. Invalid note data
+Save note changes even when its tab is closed. Closing the window checks
+unsaved layout and note edits in every loaded workspace. Choose **Save and
+Close**, **Close Without Saving**, or **Cancel**; a failed save prevents
+closing. OS session shutdown is not cancelable. Unsaved drafts are not
+automatically recovered after process exit. On restart saved notes are read
+when their session is opened or restored. Invalid note data
 is rejected rather than overwritten by opening. This is one local note,
 not a full note library or conflict-aware multi-instance editor.
 
@@ -413,8 +424,15 @@ prompt and prior completed turns, plus one Search excerpt when you choose
 to attach it. Once a send is accepted,
 the endpoint and model are bound to the conversation; clear it to switch.
 The password field is cleared after accepting a send and on window close.
-No credential or chat history is persisted; clearing a Go string is not
-a guarantee of secure memory erasure.
+Credentials are not persisted by Chat; clearing a Go string is not a
+guarantee of secure memory erasure. Chat history is not automatically saved
+in the workspace snapshot. Explicit **Save chat archive**, followed by
+**Confirm archive save**, writes a local plaintext archive and replaces the
+previous archive for that session. Do not include secrets in chat content.
+Use **Load chat archive** only in an idle, empty conversation without a
+draft, credential or attached excerpt. Review the endpoint and model, then
+choose **Confirm restored model** before sending. Loading does not send a
+network request.
 
 The concurrent model.ChatSession supports one worker per session, snapshots,
 incremental text, cancellation with a stopping state, and a terminal outcome.
@@ -425,9 +443,10 @@ and supported finish reason. Limits: 32 turns, 32 KiB prompt, 256 KiB reply,
 The view polls active snapshots at 100 ms intervals, with no direct UI callback
 from the network worker. Closing a tab retains its session. Hidden generation
 can be stopped from the status area; closing the window requests cancellation.
-Chat is a singleton, memory-only, text-only conversation, not a tool-executing
-Agent. No automatic retries, reconnection, conversation persistence, model
-profiles, keychain integration, or token accounting.
+Chat supports a default conversation and up to 16 independently created
+Chat instances per loaded workspace. Each has its own explicit archive.
+It is text-only, not a tool-executing Agent. No automatic retries,
+reconnection, keychain integration, or token accounting.
 
 Evidence: Go 1.23.2 isolated model package, RED compilation failure before
 ChatSession implementation and GREEN after. 15 top-level tests passed
