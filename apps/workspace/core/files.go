@@ -5,11 +5,13 @@ import (
 	"io"
 	"io/fs"
 	"path"
+	"sort"
 	"strings"
 )
 
 // FileBrowser lists directories in a caller-supplied rooted filesystem.
 // The caller must provide actual OS containment, not merely os.DirFS.
+// Opened directories must implement fs.ReadDirFile for bounded listings.
 type FileBrowser struct {
 	root    fs.FS
 	current string
@@ -100,14 +102,37 @@ func (b *FileBrowser) ReadFile(name string, maxBytes int64) ([]byte, error) {
 	}
 	return data, nil
 }
+
+const maxDirectoryEntries = 5000
+
 func (b *FileBrowser) load(p string) error {
-	entries, err := fs.ReadDir(b.root, p)
+	file, err := b.root.Open(p)
 	if err != nil {
 		return err
 	}
-	if len(entries) > 5000 {
-		return errors.New("directory exceeds 5000-entry listing limit")
+	defer file.Close()
+	dir, ok := file.(fs.ReadDirFile)
+	if !ok {
+		return errors.New("filesystem does not support bounded directory listing")
 	}
+	var entries []fs.DirEntry
+	for {
+		batch, err := dir.ReadDir(maxDirectoryEntries + 1 - len(entries))
+		if err != nil && err != io.EOF {
+			return err
+		}
+		if len(batch) > maxDirectoryEntries-len(entries) {
+			return errors.New("directory exceeds 5000-entry listing limit")
+		}
+		entries = append(entries, batch...)
+		if err == io.EOF {
+			break
+		}
+		if len(batch) == 0 {
+			return errors.New("directory listing made no progress")
+		}
+	}
+	sort.Slice(entries, func(i, j int) bool { return entries[i].Name() < entries[j].Name() })
 	next := make([]FileEntry, 0, len(entries))
 	for _, e := range entries {
 		info, err := e.Info()
