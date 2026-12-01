@@ -3,6 +3,18 @@ name: Workspace Distribution
 on:
   push:
     branches: [main, test/workspace-linux-notices, test/workspace-cloud-acceptance, test/workspace-installed-search]
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/workspace-distribution.yml'
+      - 'cmd/mygo/installscript*.go'
+      - 'apps/workspace/cmd/mygo/**'
+      - 'apps/workspace/core/**'
+      - 'plugins/xerj/**'
+      - 'apps/workspace/probe-installed-search-linux.py'
+      - 'apps/workspace/check-required-go-tests.py'
+      - 'apps/workspace/smoke-install-linux.sh'
+      - 'apps/workspace/smoke-search-xerj-linux.sh'
   workflow_dispatch:
 
 permissions:
@@ -14,8 +26,28 @@ jobs:
     timeout-minutes: 25
     env:
       GOTOOLCHAIN: local
+      MYGO_VERIFY_INSTALLED_SEARCH: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/test/workspace-installed-search' }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          # Pull requests build the event's synthetic merge commit, not just the head.
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify tested source
+        env:
+          EXPECTED_SHA: ${{ github.sha }}
+          EVENT_NAME: ${{ github.event_name }}
+          EXPECTED_BASE: ${{ github.event.pull_request.base.sha }}
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          if [ "$EVENT_NAME" = pull_request ]; then
+            test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+            test "$(git rev-parse HEAD^2)" = "$EXPECTED_HEAD"
+          fi
+          printf 'commit=%s tree=%s\n' "$(git rev-parse HEAD)" "$(git rev-parse 'HEAD^{tree}')"
       - uses: actions/setup-go@v6
         with:
           go-version: '1.27.4'
@@ -26,7 +58,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-0 libayatana-appindicator3-1 xvfb xauth xdotool dbus-x11 libgl1-mesa-dri libglx-mesa0 libegl-mesa0
-          if [[ "$GITHUB_REF" == refs/heads/test/workspace-installed-search ]]; then
+          if [[ "$MYGO_VERIFY_INSTALLED_SEARCH" == true ]]; then
             sudo apt-get install -y --no-install-recommends at-spi2-core python3-pyatspi
           fi
           bun install --frozen-lockfile
@@ -34,6 +66,21 @@ jobs:
           go mod verify
       - name: Build Linux packages
         run: go run ./cmd/mygo build -platform linux/amd64 apps/workspace/cmd/mygo
+      - name: Verify Workspace reliability tests actually ran
+        run: |
+          set -o pipefail
+          test "$(go env GOVERSION)" = go1.27.4
+          xvfb-run -a dbus-run-session -- go test -json -race -count=1 -timeout=5m ./apps/workspace/... | tee "$RUNNER_TEMP/workspace-tests.jsonl"
+          python3 apps/workspace/check-required-go-tests.py "$RUNNER_TEMP/workspace-tests.jsonl" \
+            github.com/egoist/mygo/apps/workspace/core::TestWorkspaceCatalogFallbackSurvivesFailedSelection \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceStartupUsesDefaultWhenSelectedWorkspaceIsMissing \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestClosingChecksDirtyWorkspaceAfterItsDirectoryIsMoved \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestSearchCancelWaitsForWorkerCleanup \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestSearchCollectCompletedRequest \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestSearchCancelDiscardsCompletedButUncollectedResult \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestSearchHTTPDrainAndRestart \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceSearchOutlivesLastTabAtDefaultSize \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceSessionManagerCanCancelHiddenSearch
       - name: Verify distribution files
         working-directory: apps/workspace/cmd/mygo/dist/linux-amd64
         run: |
@@ -65,21 +112,28 @@ jobs:
       - name: Verify installed user application
         run: |
           bash -n apps/workspace/smoke-install-linux.sh
-          if [[ "$GITHUB_REF" == refs/heads/test/workspace-installed-search ]]; then
+          if [[ "$MYGO_VERIFY_INSTALLED_SEARCH" == true ]]; then
             NO_AT_BRIDGE=0 xvfb-run -a dbus-run-session -- bash apps/workspace/smoke-search-xerj-linux.sh bash apps/workspace/smoke-install-linux.sh apps/workspace/cmd/mygo/dist/linux-amd64
           else
             xvfb-run -a dbus-run-session -- bash apps/workspace/smoke-install-linux.sh apps/workspace/cmd/mygo/dist/linux-amd64
           fi
-      - name: Test Debian package writer
-        run: go test ./cmd/mygo -run '^TestDebCopyright$' -count=1
+      - name: Test Linux archive installer and Debian package writer
+        run: |
+          test "$(id -u)" != 0
+          test "$(go env GOVERSION)" = go1.27.4
+          set -o pipefail
+          go test -json ./cmd/mygo -run '^(TestInstallScript|TestDebCopyright)$' -count=1 | tee "$RUNNER_TEMP/installer-tests.jsonl"
+          python3 apps/workspace/check-required-go-tests.py "$RUNNER_TEMP/installer-tests.jsonl" \
+            github.com/egoist/mygo/cmd/mygo::TestInstallScript \
+            github.com/egoist/mygo/cmd/mygo::TestDebCopyright
       - name: Verify apt-installed application
         run: |
           deb=apps/workspace/cmd/mygo/dist/linux-amd64/mygo-workspace_0.1.0_amd64.deb
           test "$(dpkg-query -W -f='${db:Status-Status}' mygo-workspace 2>/dev/null || true)" != installed
           sudo apt-get install -y --no-install-recommends "./$deb"
           trap 'sudo apt-get remove -y mygo-workspace' EXIT
-          if [[ "$GITHUB_REF" == refs/heads/test/workspace-installed-search ]]; then
-            NO_AT_BRIDGE=0 xvfb-run -a dbus-run-session -- bash apps/workspace/smoke-search-xerj-linux.sh bash apps/workspace/smoke-install-linux.sh "${deb%/*}" --deb-installed
+          if [[ "$MYGO_VERIFY_INSTALLED_SEARCH" == true ]]; then
+            MYGO_XERJ_SEARCH_KEYBOARD=1 NO_AT_BRIDGE=0 xvfb-run -a dbus-run-session -- bash apps/workspace/smoke-search-xerj-linux.sh bash apps/workspace/smoke-install-linux.sh "${deb%/*}" --deb-installed
           else
             xvfb-run -a dbus-run-session -- bash apps/workspace/smoke-install-linux.sh "${deb%/*}" --deb-installed
           fi
@@ -98,4 +152,31 @@ jobs:
             apps/workspace/cmd/mygo/dist/linux-amd64/install.sh
             apps/workspace/cmd/mygo/dist/linux-amd64/SHA256SUMS
             apps/workspace/cmd/mygo/dist/linux-amd64/GO-BUILD-INFO.txt
+          if-no-files-found: error
+      - name: Record verified Preview candidate provenance
+        if: ${{ success() && ((github.event_name == 'pull_request' && github.head_ref == 'test/workspace-installed-search' && github.event.pull_request.head.repo.full_name == github.repository) || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/test/workspace-installed-search')) }}
+        working-directory: apps/workspace/cmd/mygo/dist/linux-amd64
+        run: |
+          set -euo pipefail
+          test "$MYGO_VERIFY_INSTALLED_SEARCH" = true
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          sha256sum -c SHA256SUMS
+          printf 'kind=preview-acceptance-only\ncommit=%s\ntree=%s\nrun_id=%s\nrun_attempt=%s\nevent=%s\ngo=%s\n' \
+            "$(git rev-parse HEAD)" "$(git rev-parse 'HEAD^{tree}')" \
+            "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_EVENT_NAME" "$(go env GOVERSION)" > PREVIEW-PROVENANCE.txt
+          sha256sum PREVIEW-PROVENANCE.txt >> SHA256SUMS
+          sha256sum -c SHA256SUMS
+      - name: Upload Preview candidate for manual acceptance (not a release)
+        if: ${{ success() && ((github.event_name == 'pull_request' && github.head_ref == 'test/workspace-installed-search' && github.event.pull_request.head.repo.full_name == github.repository) || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/test/workspace-installed-search')) }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: mygo-workspace-preview-linux-amd64-${{ github.sha }}-${{ github.run_attempt }}
+          retention-days: 7
+          path: |
+            apps/workspace/cmd/mygo/dist/linux-amd64/mygo-workspace_0.1.0_amd64.deb
+            apps/workspace/cmd/mygo/dist/linux-amd64/mygo-workspace-0.1.0-linux-amd64.tar.gz
+            apps/workspace/cmd/mygo/dist/linux-amd64/install.sh
+            apps/workspace/cmd/mygo/dist/linux-amd64/SHA256SUMS
+            apps/workspace/cmd/mygo/dist/linux-amd64/GO-BUILD-INFO.txt
+            apps/workspace/cmd/mygo/dist/linux-amd64/PREVIEW-PROVENANCE.txt
           if-no-files-found: error
