@@ -138,7 +138,9 @@ func (c *Client) Complete(ctx context.Context, apiKey string, messages []Message
 		return Completion{}, errors.New("invalid or oversized model response")
 	}
 	var result struct {
+		Error   json.RawMessage `json:"error"`
 		Choices []struct {
+			Index   *int `json:"index"`
 			Message struct {
 				Role         string
 				Content      *string
@@ -148,11 +150,11 @@ func (c *Client) Complete(ctx context.Context, apiKey string, messages []Message
 			FinishReason string `json:"finish_reason"`
 		}
 	}
-	if json.Unmarshal(data, &result) != nil || len(result.Choices) != 1 {
+	if json.Unmarshal(data, &result) != nil || len(result.Choices) != 1 || (len(result.Error) > 0 && string(result.Error) != "null") {
 		return Completion{}, errors.New("invalid model response")
 	}
 	choice := result.Choices[0]
-	if choice.Message.Role != "assistant" || choice.Message.Content == nil || len(choice.Message.ToolCalls) > 0 || (len(choice.Message.FunctionCall) > 0 && string(choice.Message.FunctionCall) != "null") {
+	if (choice.Index != nil && *choice.Index != 0) || choice.Message.Role != "assistant" || choice.Message.Content == nil || len(choice.Message.ToolCalls) > 0 || (len(choice.Message.FunctionCall) > 0 && string(choice.Message.FunctionCall) != "null") {
 		return Completion{}, errors.New("unsupported model response")
 	}
 	switch choice.FinishReason {
