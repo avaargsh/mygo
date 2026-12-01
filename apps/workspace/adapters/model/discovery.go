@@ -79,8 +79,9 @@ func (c *Client) DiscoverModels(ctx context.Context, apiKey string) (ModelDiscov
 	var catalog struct {
 		Object string
 		Data   []struct{ ID string }
+		Error  json.RawMessage `json:"error"`
 	}
-	if json.Unmarshal(data, &catalog) != nil || catalog.Object != "list" || catalog.Data == nil || len(catalog.Data) > maxDiscoveredModels {
+	if json.Unmarshal(data, &catalog) != nil || catalog.Object != "list" || catalog.Data == nil || len(catalog.Data) > maxDiscoveredModels || (len(catalog.Error) > 0 && string(catalog.Error) != "null") {
 		return ModelDiscovery{}, errors.New("invalid model catalog")
 	}
 	result := ModelDiscovery{IDs: make([]string, 0, len(catalog.Data))}
