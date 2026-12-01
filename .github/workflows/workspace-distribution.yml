@@ -79,6 +79,7 @@ jobs:
             github.com/egoist/mygo/apps/workspace/cmd/mygo::TestSearchCollectCompletedRequest \
             github.com/egoist/mygo/apps/workspace/cmd/mygo::TestSearchCancelDiscardsCompletedButUncollectedResult \
             github.com/egoist/mygo/apps/workspace/cmd/mygo::TestSearchHTTPDrainAndRestart \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceSearchErrorAndRecovery \
             github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceSearchOutlivesLastTabAtDefaultSize \
             github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceSessionManagerCanCancelHiddenSearch
       - name: Verify distribution files
