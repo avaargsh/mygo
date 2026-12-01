@@ -69,4 +69,9 @@ jobs:
       - name: Run workspace native E2E
         env:
           MYGO_E2E: 1
-        run: xvfb-run -a dbus-run-session -- go test -v -count=1 -timeout=5m -run '^TestWorkspaceNative' ./internal/e2e
+        run: |
+          set -o pipefail
+          xvfb-run -a dbus-run-session -- go test -json -count=1 -timeout=5m -run '^TestWorkspaceNative' ./internal/e2e | tee "$RUNNER_TEMP/workspace-native-tests.jsonl"
+          python3 apps/workspace/check-required-go-tests.py "$RUNNER_TEMP/workspace-native-tests.jsonl" \
+            github.com/egoist/mygo/internal/e2e::TestWorkspaceNativePTY \
+            github.com/egoist/mygo/internal/e2e::TestWorkspaceNativeTwoWebViews
