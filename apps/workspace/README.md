@@ -123,11 +123,16 @@ inference. It removes the temporary state and stops both services on exit.
 Never substitute a production model endpoint, real credentials or user data.
 
 The regression exercises Workspace widgets through `ui.NewTester`, checks
-the exact selected excerpt sent over HTTP (not the other passage or source
-metadata), stale-result rejection, no implicit inference, archive confirmation,
-workspace isolation, and explicit restore/connection confirmation followed by
-a real second inference. It does not grade model accuracy or open a native
-window. The live test is skipped only when all four `MYGO_COMBINED_*`
+real model discovery and explicit profile selection at the default window
+size, an actual upstream HTTP 401 and safe failure hint, the exact selected
+excerpt sent over HTTP (not the other passage or source metadata), stale-result
+rejection, no implicit inference, archive confirmation, profile/workspace
+isolation and explicit restore/connection confirmation. After real inference
+and a follow-up, it cancels a real HTTP response held by the local relay and
+verifies that the incomplete turn is excluded from a subsequent successful
+request. This does not establish immediate upstream compute cancellation,
+grade model accuracy, or open a native window. The live test is skipped only
+when all four `MYGO_COMBINED_*`
 fixture variables are empty; partial or invalid configuration fails before
 network activity. Ordinary unit tests do not require either service.
 This is a local opt-in test, not a substitute for hosted CI, desktop/installer

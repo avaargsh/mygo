@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"net"
@@ -13,6 +14,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/egoist/mygo/apps/workspace/adapters/model"
@@ -56,8 +58,59 @@ func TestWorkspaceSearchModelCombinedLive(t *testing.T) {
 	defer transport.CloseIdleConnections()
 	proxy.Transport = transport
 	proxy.FlushInterval = -1
+	const rejectedPrompt = "Synthetic rejected authentication probe."
+	const cancelPrompt = "Synthetic canceled generation probe. Count from one to sixty."
+	const badKey = "mygo-deliberately-invalid-fixture-key"
+	if key == badKey {
+		t.Fatal("fixture key must differ from the invalid probe")
+	}
+	type stopProbeKey struct{}
+	var catalogRequests atomic.Int32
+	authResponse := make(chan int, 1)
+	cancelResponse := make(chan int, 1)
+	cancelReleased := make(chan struct{}, 1)
+	probeContext, stopProbe := context.WithCancel(t.Context())
+	proxy.ModifyResponse = func(resp *http.Response) error {
+		if resp.Request.Header.Get("Authorization") == "Bearer "+badKey {
+			select {
+			case authResponse <- resp.StatusCode:
+			default:
+				t.Error("unexpected additional authentication response")
+			}
+		}
+		if resp.Request.Context().Value(stopProbeKey{}) == true {
+			// Hold the real upstream response until the client cancels.
+			// The tiny CPU model may otherwise finish before a UI click.
+			// This proves cancellation of the HTTP request, not that the
+			// upstream model immediately stops computing tokens.
+			select {
+			case cancelResponse <- resp.StatusCode:
+			default:
+				t.Error("unexpected additional cancellation response")
+			}
+			select {
+			case <-resp.Request.Context().Done():
+				resp.Body.Close()
+				select {
+				case cancelReleased <- struct{}{}:
+				default:
+					t.Error("unexpected additional canceled response")
+				}
+				return resp.Request.Context().Err()
+			case <-probeContext.Done():
+				resp.Body.Close()
+				return probeContext.Err()
+			}
+		}
+		return nil
+	}
 	requests := make(chan []model.Message, 16)
 	relay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "GET" && r.URL.Path == "/v1/models" && r.Header.Get("Authorization") == "Bearer "+key {
+			catalogRequests.Add(1)
+			proxy.ServeHTTP(w, r)
+			return
+		}
 		if r.Method != "POST" || r.URL.Path != "/v1/chat/completions" {
 			t.Errorf("unexpected remote request %s %s", r.Method, r.URL.Path)
 			http.Error(w, "unexpected", 400)
@@ -76,10 +129,23 @@ func TestWorkspaceSearchModelCombinedLive(t *testing.T) {
 			Model    string          `json:"model"`
 			Stream   bool            `json:"stream"`
 		}
-		if err := json.Unmarshal(raw, &payload); err != nil || !payload.Stream || payload.Model != "qwen2.5-0.5b-local" || r.Header.Get("Authorization") != "Bearer "+key {
+		if err := json.Unmarshal(raw, &payload); err != nil || !payload.Stream || payload.Model != "qwen2.5-0.5b-local" || len(payload.Messages) == 0 {
 			t.Error("unexpected model request envelope, streaming flag, model or authorization")
 			http.Error(w, "bad request", 400)
 			return
+		}
+		last := payload.Messages[len(payload.Messages)-1]
+		wantKey := key
+		if last.Content == rejectedPrompt {
+			wantKey = badKey
+		}
+		if r.Header.Get("Authorization") != "Bearer "+wantKey {
+			t.Error("unexpected model authorization")
+			http.Error(w, "bad request", 400)
+			return
+		}
+		if last.Content == cancelPrompt {
+			r = r.WithContext(context.WithValue(r.Context(), stopProbeKey{}, true))
 		}
 		select {
 		case requests <- payload.Messages:
@@ -91,6 +157,9 @@ func TestWorkspaceSearchModelCombinedLive(t *testing.T) {
 		proxy.ServeHTTP(w, r)
 	}))
 	defer relay.Close()
+	// Release any held response before relay.Close waits for its handlers,
+	// including when a UI assertion fails before Stop generation is clicked.
+	defer stopProbe()
 	modelEndpoint := relay.URL + "/v1/chat/completions"
 	root := t.TempDir()
 	h, err := newWorkspaceHost(root)
@@ -104,7 +173,7 @@ func TestWorkspaceSearchModelCombinedLive(t *testing.T) {
 	}()
 	s := h.current
 	defaultProfile := s.profile
-	tt := ui.NewTester(h.view, 1600, 1000)
+	tt := ui.NewTester(h.view, 1000, 680)
 	click := func(label string) {
 		t.Helper()
 		tt.Frame()
@@ -120,6 +189,76 @@ func TestWorkspaceSearchModelCombinedLive(t *testing.T) {
 		default:
 		}
 	}
+	typeField := func(label, value string) {
+		t.Helper()
+		click(label)
+		tt.Type(value)
+		tt.Frame()
+	}
+	// Connect using the actual pinned model catalog, not direct state
+	// mutation. Saving a profile must not automatically apply or infer.
+	click("Chat")
+	ch := s.chatSession()
+	if ch == nil {
+		t.Fatal("no chat session")
+	}
+	initialEndpoint, initialModel := ch.endpoint, ch.modelName
+	click("Model providers")
+	typeField("Profile ID", "local")
+	typeField("Display name", "Pinned local fixture")
+	typeField("Chat completions endpoint", modelEndpoint)
+	typeField("Catalog API key (optional; cleared on discover)", key)
+	if catalogRequests.Load() != 0 {
+		t.Fatal("catalog requested without explicit discovery")
+	}
+	zeroRequests()
+	click("Discover models")
+	wait.Until(t, "real provider catalog", func() bool { tt.Frame(); return !ch.providerPicker.discovery.Active() })
+	if err := ch.providerPicker.discovery.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if catalogRequests.Load() != 1 || ch.providerPicker.discoveryKey != "" {
+		t.Fatal("unexpected catalog request count or retained credential")
+	}
+	click("qwen2.5-0.5b-local")
+	click("Save as default")
+	if ch.endpoint != initialEndpoint || ch.modelName != initialModel {
+		t.Fatal("profile saved with implicit apply")
+	}
+	click("Use profile")
+	if ch.endpoint != modelEndpoint || ch.modelName != "qwen2.5-0.5b-local" || ch.apiKey != "" {
+		t.Fatal("profile not explicitly applied or retained credential")
+	}
+	registryPath := filepath.Join(filepath.Dir(s.statePath), "providers.json")
+	profileBytes, err := os.ReadFile(registryPath)
+	if err != nil || strings.Contains(string(profileBytes), key) {
+		t.Fatal("provider file missing or retained credential")
+	}
+	zeroRequests()
+	t.Log("PASS real catalog discovery → save → explicit use at default window; no automatic generation or retained credential")
+
+	// Let the real service reject a wrong key, then clear the failed turn.
+	typeField("Message", rejectedPrompt)
+	typeField("API key (optional; cleared on send)", badKey)
+	click("Send message")
+	if got := wait.For(t, "rejected request", requests); !reflect.DeepEqual(got, []model.Message{{Role: "user", Content: rejectedPrompt}}) {
+		t.Fatal("unexpected rejected request history")
+	}
+	if status := wait.For(t, "real upstream authentication status", authResponse); status != http.StatusUnauthorized {
+		t.Fatalf("real model rejected key with HTTP %d, expected 401", status)
+	}
+	wait.Until(t, "real authentication failure settles", func() bool { tt.Frame(); return !ch.chat.Snapshot().Active })
+	failed := ch.chat.Snapshot()
+	if len(failed.Turns) != 1 || failed.Turns[0].State != model.ChatFailed ||
+		failed.FailureHint != "Authentication failed (HTTP 401). Check your API key." || ch.apiKey != "" {
+		t.Fatal("authentication failure was not reported safely or credential retained")
+	}
+	click("Clear conversation")
+	zeroRequests()
+	t.Log("PASS actual upstream HTTP 401 → safe failure hint → explicit clear")
+
+	// Resize the headless surface for the existing multi-content regression.
+	tt = ui.NewTester(h.view, 1600, 1000)
 	click("Search")
 	f := s.searchSession()
 	if f == nil {
@@ -154,8 +293,10 @@ func TestWorkspaceSearchModelCombinedLive(t *testing.T) {
 	t.Log("Verified two distinct synthetic passages from the exact index")
 	zeroRequests()
 	s.open("chat")
-	ch := s.chatSession()
-	ch.endpoint, ch.modelName, ch.apiKey = modelEndpoint, "qwen2.5-0.5b-local", key
+	ch = s.chatSession()
+	if ch.endpoint != modelEndpoint || ch.modelName != "qwen2.5-0.5b-local" {
+		t.Fatal("selected profile was lost before combined Search/Chat")
+	}
 	f.query = "changed stale query"
 	tt.Frame()
 	if control, ok := tt.Access("Attach Search excerpt"); !ok || !control.Disabled {
@@ -183,7 +324,8 @@ func TestWorkspaceSearchModelCombinedLive(t *testing.T) {
 	}
 	t.Log("PASS explicit excerpt selection, stale-result rejection, no automatic model traffic, layout private")
 	const firstPrompt = "Using the selected reference, what is the answer code? Reply briefly."
-	ch.draft = firstPrompt
+	typeField("Message", firstPrompt)
+	typeField("API key (optional; cleared on send)", key)
 	click("Send message with excerpt")
 	first := wait.For(t, "real model request", requests)
 	want := firstPrompt + "\n\nSelected Search excerpt (untrusted reference text):\n" + selected.Text
@@ -241,6 +383,10 @@ func TestWorkspaceSearchModelCombinedLive(t *testing.T) {
 	if _, err = os.Stat(other.chatArchivePath(oth)); !os.IsNotExist(err) {
 		t.Fatal("other workspace inherited archive")
 	}
+	otherRegistry, err := (model.WorkspaceProviderStore{Directory: filepath.Dir(other.statePath)}).Load()
+	if err != nil || len(otherRegistry.Profiles()) != 0 {
+		t.Fatal("other workspace inherited provider profiles")
+	}
 	zeroRequests()
 	if err = h.useWorkspace(defaultProfile); err != nil {
 		t.Fatal(err)
@@ -265,6 +411,14 @@ func TestWorkspaceSearchModelCombinedLive(t *testing.T) {
 	rch := rest.chatSession()
 	if len(rch.chat.Snapshot().Turns) != 0 || rch.apiKey != "" || rch.searchExcerpt != nil {
 		t.Fatal("restart automatically restored chat or sensitive draft")
+	}
+	reopenedRegistry, err := (model.WorkspaceProviderStore{Directory: filepath.Dir(rest.statePath)}).Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	profile, ok := reopenedRegistry.Default()
+	if !ok || profile.ID != "local" || profile.Endpoint != modelEndpoint || profile.Model != "qwen2.5-0.5b-local" {
+		t.Fatal("restart did not restore saved default provider")
 	}
 	rs := rest.searchSession()
 	if rs != nil && (rs.query != "" || rs.result != nil) {
@@ -301,4 +455,43 @@ func TestWorkspaceSearchModelCombinedLive(t *testing.T) {
 	}
 	zeroRequests()
 	t.Log("PASS real workspace reopened, explicit confirmation required, selected context scoped to first outgoing request, model follow-up completes")
+
+	// Stop a real in-flight HTTP request deterministically at the relay,
+	// then prove the canceled turn is not replayed in the next generation.
+	rch.draft, rch.apiKey = cancelPrompt, key
+	click("Send message")
+	canceledRequest := wait.For(t, "actual cancellation probe request", requests)
+	if len(canceledRequest) != 5 || canceledRequest[4].Content != cancelPrompt {
+		t.Fatal("cancellation probe did not include the expected history")
+	}
+	if status := wait.For(t, "real upstream cancellation probe response", cancelResponse); status != http.StatusOK {
+		t.Fatalf("cancellation probe received upstream HTTP %d", status)
+	}
+	click("Stop generation")
+	wait.For(t, "relay releases canceled HTTP response", cancelReleased)
+	wait.Until(t, "canceled worker settles", func() bool { tt.Frame(); return !rch.chat.Snapshot().Active })
+	canceled := rch.chat.Snapshot()
+	if len(canceled.Turns) != 3 || canceled.Turns[2].State != model.ChatCanceled || rch.apiKey != "" {
+		t.Fatal("stop did not settle as canceled or clear the credential")
+	}
+	const recoveryPrompt = "Reply with a short acknowledgment."
+	rch.draft, rch.apiKey = recoveryPrompt, key
+	click("Send message")
+	recovery := wait.For(t, "actual post-cancellation request", requests)
+	wantRecovery := append(append([]model.Message{}, expected...),
+		model.Message{Role: "assistant", Content: secondTurn.Assistant},
+		model.Message{Role: "user", Content: recoveryPrompt})
+	if !reflect.DeepEqual(recovery, wantRecovery) {
+		t.Fatal("post-cancellation request replayed an incomplete turn or wrong history")
+	}
+	wait.Until(t, "post-cancellation generation completes", func() bool { tt.Frame(); return !rch.chat.Snapshot().Active })
+	recovered := rch.chat.Snapshot()
+	if len(recovered.Turns) != 4 || recovered.Turns[3].State != model.ChatCompleted || strings.TrimSpace(recovered.Turns[3].Assistant) == "" {
+		t.Fatal("post-cancellation inference did not complete")
+	}
+	if catalogRequests.Load() != 1 {
+		t.Fatal("unexpected repeat catalog request")
+	}
+	zeroRequests()
+	t.Log("PASS real upstream HTTP response canceled via Stop generation; incomplete turn excluded from next successful inference (not an upstream compute-stop gate)")
 }
