@@ -2,7 +2,7 @@ name: Workspace Distribution
 
 on:
   push:
-    branches: [main, test/workspace-linux-notices, test/workspace-cloud-acceptance, test/workspace-installed-search]
+    branches: [main, test/workspace-linux-notices, test/workspace-cloud-acceptance, test/workspace-installed-search, fix/workspace-model-endpoint-port]
   pull_request:
     branches: [main]
     paths:
@@ -10,6 +10,8 @@ on:
       - 'cmd/mygo/installscript*.go'
       - 'apps/workspace/cmd/mygo/**'
       - 'apps/workspace/core/**'
+      - 'apps/workspace/adapters/model/**'
+      - 'apps/workspace/smoke-search-model-linux.sh'
       - 'plugins/xerj/**'
       - 'plugins/terminal/**'
       - 'apps/workspace/probe-installed-search-linux.py'
@@ -32,7 +34,7 @@ jobs:
       MYGO_VERIFY_INSTALLED_TERMINAL: '1'
       # Provider first-use/restart acceptance is independent of the XERJ fixture.
       MYGO_VERIFY_INSTALLED_MODEL: '1'
-      MYGO_VERIFY_INSTALLED_SEARCH: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/test/workspace-installed-search' }}
+      MYGO_VERIFY_INSTALLED_SEARCH: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/test/workspace-installed-search' || github.ref == 'refs/heads/fix/workspace-model-endpoint-port' }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -220,7 +222,7 @@ jobs:
             apps/workspace/cmd/mygo/dist/linux-amd64/GO-BUILD-INFO.txt
           if-no-files-found: error
       - name: Record verified Preview candidate provenance
-        if: ${{ success() && ((github.event_name == 'pull_request' && github.head_ref == 'test/workspace-installed-search' && github.event.pull_request.head.repo.full_name == github.repository) || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/test/workspace-installed-search')) }}
+        if: ${{ success() && ((github.event_name == 'pull_request' && (github.head_ref == 'test/workspace-installed-search' || github.head_ref == 'fix/workspace-model-endpoint-port') && github.event.pull_request.head.repo.full_name == github.repository) || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/test/workspace-installed-search' || github.ref == 'refs/heads/fix/workspace-model-endpoint-port'))) }}
         working-directory: apps/workspace/cmd/mygo/dist/linux-amd64
         run: |
           set -euo pipefail
@@ -233,7 +235,7 @@ jobs:
           sha256sum PREVIEW-PROVENANCE.txt >> SHA256SUMS
           sha256sum -c SHA256SUMS
       - name: Upload Preview candidate for manual acceptance (not a release)
-        if: ${{ success() && ((github.event_name == 'pull_request' && github.head_ref == 'test/workspace-installed-search' && github.event.pull_request.head.repo.full_name == github.repository) || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/test/workspace-installed-search')) }}
+        if: ${{ success() && ((github.event_name == 'pull_request' && (github.head_ref == 'test/workspace-installed-search' || github.head_ref == 'fix/workspace-model-endpoint-port') && github.event.pull_request.head.repo.full_name == github.repository) || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/test/workspace-installed-search' || github.ref == 'refs/heads/fix/workspace-model-endpoint-port'))) }}
         uses: actions/upload-artifact@v4
         with:
           name: mygo-workspace-preview-linux-amd64-${{ github.sha }}-${{ github.run_attempt }}
