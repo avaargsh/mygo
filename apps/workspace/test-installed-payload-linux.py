@@ -69,6 +69,48 @@ class InstalledPayloadTest(unittest.TestCase):
             self.assertIn("FAIL: SHA256SUMS must contain exactly one entry for mygo-workspace_0.1.0_amd64.deb", p.stdout)
             print("PASS: missing DEB manifest entry", flush=True)
 
+    def test_deb_preflight_is_read_only_and_fail_closed(self):
+        for kind in ("valid", "missing-deb", "missing-archive", "duplicate-deb",
+                     "bad-deb-digest", "malformed"):
+            with self.subTest(kind=kind), tempfile.TemporaryDirectory() as name:
+                dist = pathlib.Path(name)
+                archive = dist / "mygo-workspace-0.1.0-linux-amd64.tar.gz"
+                deb = dist / "mygo-workspace_0.1.0_amd64.deb"
+                archive.write_bytes(b"synthetic archive fixture")
+                deb.write_bytes(b"synthetic package fixture")
+                marker = dist / "package-command-ran"
+                fake_bin = dist / "bin"
+                fake_bin.mkdir()
+                for command in ("dpkg-query", "sudo", "apt-get"):
+                    stub = fake_bin / command
+                    stub.write_text('#!/bin/sh\nprintf ran > "$MYGO_FIXTURE_MARKER"\nexit 99\n')
+                    stub.chmod(0o755)
+                a, d = (f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n"
+                        for p in (archive, deb))
+                entries = {
+                    "valid": a + d, "missing-deb": a, "missing-archive": d,
+                    "duplicate-deb": a + d + d,
+                    "bad-deb-digest": a + "0" * 64 + d[64:],
+                    "malformed": a + d + "not a checksum\n",
+                }[kind]
+                (dist / "SHA256SUMS").write_text(entries)
+                p = subprocess.run(
+                    ["bash", str(SMOKE), str(dist), "--verify-deb"],
+                    env={**os.environ, "MYGO_FIXTURE_MARKER": str(marker),
+                         "PATH": str(fake_bin) + os.pathsep + os.environ["PATH"]},
+                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=10,
+                )
+                self.assertFalse(marker.exists(), f"preflight ran a package command: {p.stdout}")
+                if kind == "valid":
+                    self.assertEqual(p.returncode, 0, p.stdout)
+                    self.assertIn("PASS: DEB and TAR checksums verified before installation", p.stdout)
+                else:
+                    self.assertNotEqual(p.returncode, 0, p.stdout)
+                    self.assertNotIn("Usage:", p.stdout)
+                    if kind.startswith(("missing-", "duplicate-")):
+                        self.assertIn("FAIL: SHA256SUMS must contain exactly one entry for", p.stdout)
+                print(f"PASS: DEB preflight {kind}", flush=True)
+
     def check_payload(self, kind):
         with tempfile.TemporaryDirectory(prefix="mygo-provenance-") as name:
             root = pathlib.Path(name)

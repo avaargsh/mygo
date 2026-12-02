@@ -198,6 +198,7 @@ jobs:
         run: |
           deb=apps/workspace/cmd/mygo/dist/linux-amd64/mygo-workspace_0.1.0_amd64.deb
           test "$(dpkg-query -W -f='${db:Status-Status}' mygo-workspace 2>/dev/null || true)" != installed
+          bash apps/workspace/smoke-install-linux.sh "${deb%/*}" --verify-deb
           sudo apt-get install -y --no-install-recommends "./$deb"
           trap 'sudo apt-get remove -y mygo-workspace' EXIT
           if [[ "$MYGO_VERIFY_INSTALLED_SEARCH" == true ]]; then
