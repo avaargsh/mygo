@@ -406,10 +406,14 @@ exec "$MYGO_TEST_REAL_MV" "$@"
 	// References to this app in foreign launcher metadata or arguments do
 	// not make the launcher ours. Only its main executable establishes ownership.
 	foreignHandlers := map[string]string{
-		"comment": "Exec=/usr/bin/other %u\nComment=Reference to " + appDir + "/my-app\n",
-		"argument": "Exec=/usr/bin/other \"" + appDir + "/my-app\" %u\n",
-		"prefix": "Exec=\"" + appDir + "/my-app-helper\" %u\n",
-		"action": "[Desktop Entry]\nName=Other\n[Desktop Action Open]\nExec=\"" + appDir + "/my-app\" %u\n",
+		"duplicate-exec": "[Desktop Entry]\nExec=\"" + appDir + "/my-app\" %u\nExec=/usr/bin/other %u\n",
+		"repeated-exec":  "[Desktop Entry]\nExec=\"" + appDir + "/my-app\" %u\nExec=\"" + appDir + "/my-app\" %u\n",
+		"before-group":   "Exec=\"" + appDir + "/my-app\" %u\n[Desktop Entry]\nExec=/usr/bin/other %u\n",
+		"repeated-group": "[Desktop Entry]\nExec=\"" + appDir + "/my-app\" %u\n[Desktop Action Open]\nExec=/usr/bin/other\n[Desktop Entry]\nExec=/usr/bin/other\n",
+		"comment":        "Exec=/usr/bin/other %u\nComment=Reference to " + appDir + "/my-app\n",
+		"argument":       "Exec=/usr/bin/other \"" + appDir + "/my-app\" %u\n",
+		"prefix":         "Exec=\"" + appDir + "/my-app-helper\" %u\n",
+		"action":         "[Desktop Entry]\nName=Other\n[Desktop Action Open]\nExec=\"" + appDir + "/my-app\" %u\n",
 	}
 	for name, contents := range foreignHandlers {
 		if err := os.WriteFile(filepath.Join(filepath.Dir(other), name+".url-handler.desktop"), []byte(contents), 0o644); err != nil {
