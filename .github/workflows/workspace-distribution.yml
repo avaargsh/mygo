@@ -72,6 +72,9 @@ jobs:
           test "$(go env GOVERSION)" = go1.27.4
           xvfb-run -a dbus-run-session -- go test -json -race -count=1 -timeout=5m ./apps/workspace/... | tee "$RUNNER_TEMP/workspace-tests.jsonl"
           python3 apps/workspace/check-required-go-tests.py "$RUNNER_TEMP/workspace-tests.jsonl" \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceBodyStretchesIdleTerminal \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceBodyStretchesIdleTerminal/default \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceBodyStretchesIdleTerminal/large \
             github.com/egoist/mygo/apps/workspace/core::TestWorkspaceCatalogFallbackSurvivesFailedSelection \
             github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceStartupUsesDefaultWhenSelectedWorkspaceIsMissing \
             github.com/egoist/mygo/apps/workspace/cmd/mygo::TestClosingChecksDirtyWorkspaceAfterItsDirectoryIsMoved \
