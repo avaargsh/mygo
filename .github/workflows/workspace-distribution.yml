@@ -90,6 +90,16 @@ jobs:
             github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceBodyStretchesIdleTerminal \
             github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceBodyStretchesIdleTerminal/default \
             github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceBodyStretchesIdleTerminal/large \
+            github.com/egoist/mygo/apps/workspace/core::TestWorkspacePrivateFilesRejectLinks \
+            github.com/egoist/mygo/apps/workspace/core::TestWorkspacePrivateFilesRejectLinks/state.json/existing \
+            github.com/egoist/mygo/apps/workspace/core::TestWorkspacePrivateFilesRejectLinks/state.json/dangling \
+            github.com/egoist/mygo/apps/workspace/core::TestWorkspacePrivateFilesRejectLinks/notes.md/existing \
+            github.com/egoist/mygo/apps/workspace/core::TestWorkspacePrivateFilesRejectLinks/notes.md/dangling \
+            github.com/egoist/mygo/apps/workspace/core::TestWorkspacePrivateFilesRejectNamedPipes \
+            github.com/egoist/mygo/apps/workspace/core::TestWorkspacePrivateFilesRejectNamedPipes/state.json \
+            github.com/egoist/mygo/apps/workspace/core::TestWorkspacePrivateFilesRejectNamedPipes/notes.md \
+            github.com/egoist/mygo/apps/workspace/core::TestWorkspaceSelectionRejectsLinkedReplacement \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceRestoredNoteRejectsLinkAndRecovers \
             github.com/egoist/mygo/apps/workspace/core::TestWorkspaceCatalogFallbackSurvivesFailedSelection \
             github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceStartupUsesDefaultWhenSelectedWorkspaceIsMissing \
             github.com/egoist/mygo/apps/workspace/cmd/mygo::TestClosingChecksDirtyWorkspaceAfterItsDirectoryIsMoved \

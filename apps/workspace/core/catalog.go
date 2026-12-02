@@ -114,14 +114,7 @@ func (c *WorkspaceCatalog) Refresh() error {
 }
 
 func readWorkspaceRecord(path string, record any) error {
-	info, err := os.Lstat(path)
-	if err != nil {
-		return err
-	}
-	if !info.Mode().IsRegular() {
-		return errors.New("workspace record is not a regular file")
-	}
-	f, err := os.Open(path)
+	f, err := openWorkspaceFile(path)
 	if err != nil {
 		return err
 	}

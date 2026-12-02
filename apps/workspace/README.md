@@ -50,6 +50,15 @@ Launch **MyGo Workspace** from the application menu or run
    credentials and Chat transcripts are not part of the workspace snapshot.
    To retain a conversation, explicitly save a Chat archive as described below.
 
+Workspace state, selection records and Notes are local private files.
+Symbolic links (including dangling links), named pipes and other nonregular
+files are rejected rather than read or replaced. If a restored Notes tab
+cannot open its file, correct the file and choose **Retry content**.
+A failed note save keeps the unsaved edit dirty; an invalid state file
+blocks restoration instead of silently starting a new workspace.
+This protects against existing linked or special files, not concurrent
+same-user path substitution, hard links or parent-directory redirects.
+
 A test-only CI run may exercise these steps without publishing a download.
 Use a distribution artifact explicitly provided for your platform; a CI
 link by itself is not an installer.
