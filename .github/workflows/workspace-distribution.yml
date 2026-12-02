@@ -85,11 +85,16 @@ jobs:
         run: |
           set -o pipefail
           test "$(go env GOVERSION)" = go1.27.4
+          export MYGO_GHOSTTY_VT="$PWD/apps/workspace/cmd/mygo/dist/linux-amd64/libghostty-vt.so"
+          test -s "$MYGO_GHOSTTY_VT"
           xvfb-run -a dbus-run-session -- go test -json -race -count=1 -timeout=5m ./apps/workspace/... | tee "$RUNNER_TEMP/workspace-tests.jsonl"
           python3 apps/workspace/check-required-go-tests.py "$RUNNER_TEMP/workspace-tests.jsonl" \
             github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceBodyStretchesIdleTerminal \
             github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceBodyStretchesIdleTerminal/default \
             github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceBodyStretchesIdleTerminal/large \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceLiveTerminalLayoutAndInput \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceLiveTerminalLayoutAndInput/default \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceLiveTerminalLayoutAndInput/large \
             github.com/egoist/mygo/apps/workspace/core::TestWorkspacePrivateFilesRejectLinks \
             github.com/egoist/mygo/apps/workspace/core::TestWorkspacePrivateFilesRejectLinks/state.json/existing \
             github.com/egoist/mygo/apps/workspace/core::TestWorkspacePrivateFilesRejectLinks/state.json/dangling \

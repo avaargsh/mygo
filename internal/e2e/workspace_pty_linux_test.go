@@ -19,10 +19,10 @@ func TestWorkspaceNativePTY(t *testing.T) {
 	err := s.Start(func() (core.TerminalResource, error) {
 		var err error
 		term, err = terminal.New(terminal.Options{
-			Command: []string{"/bin/sh", "-c", "test -t 0 && test -t 1 || exit 9; echo ready; read line; echo reply:$line; exit 7"},
-			Dir: t.TempDir(),
+			Command:          []string{"/bin/sh", "-c", "test -t 0 && test -t 1 || exit 9; echo ready; read line; echo reply:$line; exit 7"},
+			Dir:              t.TempDir(),
 			NoClipboardWrite: true,
-			ClipboardRead: terminal.ClipboardDeny,
+			ClipboardRead:    terminal.ClipboardDeny,
 		})
 		if err != nil {
 			return nil, err
@@ -33,11 +33,24 @@ func TestWorkspaceNativePTY(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = s.Stop() })
-	newWindow(t, mygo.WindowOptions{Title: "PTY smoke", Width: 800, Height: 500, Content: ui.View(func(c *ui.Context) {
+	w := newWindow(t, mygo.WindowOptions{Title: "PTY smoke", Width: 800, Height: 500, Content: ui.View(func(c *ui.Context) {
 		terminal.View(c, term).Fill()
 	})})
 	eventually(t, "PTY ready", func() bool { return strings.Contains(term.Text(), "ready") })
-	term.Send([]byte("workspace-smoke\n"))
+	eventually(t, "usable terminal size", func() bool {
+		cols, rows := term.Size()
+		return cols >= 10 && rows >= 4
+	})
+	w.Focus()
+	width, height := w.ContentSize()
+	if !click(w, float64(width)/2, float64(height)/2) {
+		t.Fatal("XTEST pointer automation is required for Workspace acceptance")
+	}
+	for _, key := range []string{"w", "o", "r", "k", "s", "p", "a", "c", "e", "minus", "s", "m", "o", "k", "e", "Return"} {
+		if !pressKeys(key) {
+			t.Fatalf("XTEST key %q was not dispatched", key)
+		}
+	}
 	eventually(t, "PTY output", func() bool { return strings.Contains(term.Text(), "reply:workspace-smoke") })
 	select {
 	case <-term.Done():

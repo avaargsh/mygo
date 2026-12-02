@@ -357,6 +357,22 @@ unavailable locally.
 
 ## Terminal (M2 third slice)
 
+The Linux distribution gate drives the production Workspace terminal view
+at 1000×680 and 1200×800 with the *packaged* Ghostty library and a real PTY.
+It verifies noncollapsed geometry, actual painted ANSI color, PTY resize
+when the sidebar is hidden, retained session when switching tabs, keyboard
+focus/input and displayed process exit. Run independently after building:
+
+    MYGO_GHOSTTY_VT="$PWD/apps/workspace/cmd/mygo/dist/linux-amd64/libghostty-vt.so" \
+      go test -race -count=1 -run '^TestWorkspaceLiveTerminalLayoutAndInput$' ./apps/workspace/cmd/mygo
+
+This uses the offscreen UI Tester for drawing/input and is not GTK/X11 or
+installed desktop acceptance. The separate native Workspace Gate now requires
+XTEST clicks and keystrokes through the PTY and both WebViews, observing the
+hidden and resized viewports before continuing. A compatible display and
+successful execution of that gate and the installed probes remain required.
+
+
 Open Terminal and explicitly choose Start shell. The existing MyGo terminal
 plugin starts the user's local default shell with Ghostty/libghostty-vt.
 No shell starts from a restored tab, nor is any command automatically typed.
