@@ -124,6 +124,25 @@ wait_for_state() {
   return 1
 }
 state="$XDG_CONFIG_HOME/MyGoWorkspace/state.json"
+# The provider candidate has a separate installed first-use/restart gate.
+# Use disposable configuration so the existing layout/Search smoke starts
+# with precisely the same fresh state even when this gate is enabled.
+if [[ "${MYGO_VERIFY_INSTALLED_MODEL:-0}" == 1 ]]; then
+  workspace_config="$XDG_CONFIG_HOME"
+  XDG_CONFIG_HOME="$work/model-config"
+  mkdir -p "$XDG_CONFIG_HOME"
+  state="$XDG_CONFIG_HOME/MyGoWorkspace/state.json"
+  start_app
+  /usr/bin/python3 "$probe" --provider
+  xdotool key --clearmodifiers ctrl+s
+  wait_for_state
+  close_app
+  start_app
+  /usr/bin/python3 "$probe" --check-provider
+  close_app
+  XDG_CONFIG_HOME="$workspace_config"
+  state="$XDG_CONFIG_HOME/MyGoWorkspace/state.json"
+fi
 # Exercise Terminal in its own fresh configuration before the search/browser flow.
 # The explicit flag also permits independent installed acceptance without XERJ.
 if [[ "${MYGO_VERIFY_INSTALLED_TERMINAL:-0}" == 1 || -n "${MYGO_XERJ_APP_LIVE_INDEX:-}" ]]; then

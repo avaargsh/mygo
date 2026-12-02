@@ -9,9 +9,8 @@ import sys
 import tempfile
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from threading import Event, Thread
-
-import pyatspi
+from threading import Event, Lock, Thread
+from urllib.parse import urlsplit
 
 
 def walk(node):
@@ -88,12 +87,27 @@ def enter(label, value):
 NOTE = "Workspace note acceptance marker"
 QUESTION = "What is the synthetic Workspace marker?"
 ANSWER = "The synthetic Workspace marker is blue."
+MODEL = "workspace-fixture"
+PROFILE_ID = "native-model"
+PROFILE_NAME = "Native model fixture"
 
-def exercise_workspace():
-    page_requested, model_requested = Event(), Event()
 
+def workspace_fixture(page_requested, model_requested, record_model):
+    """Shared loopback protocol fixture; independent of the native AT-SPI driver."""
     class Fixture(BaseHTTPRequestHandler):
         def do_GET(self):
+            if self.path == "/v1/models":
+                record_model("catalog")
+                if self.headers.get("Authorization"):
+                    self.send_error(400)
+                    return
+                body = json.dumps({"object": "list", "data": [{"id": MODEL}]}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
             if self.path != "/workspace-probe":
                 self.send_error(404)
                 return
@@ -109,11 +123,12 @@ def exercise_workspace():
             if self.path != "/v1/chat/completions":
                 self.send_error(404)
                 return
+            record_model("chat")
             request = json.loads(
                 self.rfile.read(int(self.headers["Content-Length"]))
             )
             if (
-                request.get("model") != "workspace-fixture"
+                request.get("model") != MODEL
                 or request.get("stream") is not True
                 or request.get("messages") != [{"role": "user", "content": QUESTION}]
                 or self.headers.get("Authorization")
@@ -132,7 +147,12 @@ def exercise_workspace():
             self.wfile.write(body)
             model_requested.set()
 
-    with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server:
+    return Fixture
+
+
+def exercise_workspace():
+    page_requested, model_requested = Event(), Event()
+    with ThreadingHTTPServer(("127.0.0.1", 0), workspace_fixture(page_requested, model_requested, lambda _: None)) as server:
         worker = Thread(target=server.serve_forever, daemon=True)
         worker.start()
         origin = f"http://127.0.0.1:{server.server_port}"
@@ -174,7 +194,7 @@ def exercise_workspace():
 
             click("Chat")
             enter("Chat completions endpoint", origin + "/v1/chat/completions")
-            enter("Model name", "workspace-fixture")
+            enter("Model name", MODEL)
             enter("Message", QUESTION)
             send = find("Send message")
             if not send.getState().contains(pyatspi.STATE_ENABLED):
@@ -200,6 +220,106 @@ def exercise_workspace():
         finally:
             server.shutdown()
             worker.join(timeout=5)
+
+def saved_provider(expected_endpoint=None):
+    path = os.path.join(os.environ["XDG_CONFIG_HOME"], "MyGoWorkspace", "providers.json")
+    with open(path, encoding="utf-8") as file:
+        registry = json.load(file)
+    profiles = registry.get("profiles", [])
+    if len(profiles) != 1:
+        raise RuntimeError("Expected exactly one installed fixture provider")
+    endpoint = profiles[0].get("endpoint", "")
+    url = urlsplit(endpoint)
+    if (
+        url.scheme != "http" or url.hostname != "127.0.0.1" or url.port is None
+        or url.path != "/v1/chat/completions" or url.query or url.fragment or url.username or url.password
+        or (expected_endpoint is not None and endpoint != expected_endpoint)
+    ):
+        raise RuntimeError("Saved provider endpoint is not the expected loopback fixture")
+    expected = {
+        "version": 1, "default_id": PROFILE_ID,
+        "profiles": [{"id": PROFILE_ID, "name": PROFILE_NAME, "endpoint": endpoint, "model": MODEL}],
+    }
+    if registry != expected:
+        raise RuntimeError("Unexpected provider registry schema or values")
+    return endpoint
+
+
+def assert_applied_provider(endpoint):
+    # Model providers is hidden by the modal. Waiting for it again verifies
+    # that the Use profile action closed the modal before inspecting inputs.
+    find("Model providers")
+    for label, expected in (("Chat completions endpoint", endpoint), ("Model name", MODEL)):
+        if find(label).queryText().getText(0, -1) != expected:
+            raise RuntimeError(f"Explicit provider selection did not update {label}")
+
+
+def exercise_provider():
+    requests, lock = [], Lock()
+    model_requested = Event()
+
+    def record(request):
+        with lock:
+            requests.append(request)
+
+    def require_requests(expected):
+        with lock:
+            if requests != expected:
+                raise RuntimeError(f"Unexpected model request sequence: {requests!r}, expected {expected!r}")
+
+    handler = workspace_fixture(Event(), model_requested, record)
+    with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
+        worker = Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        endpoint = f"http://127.0.0.1:{server.server_port}/v1/chat/completions"
+        try:
+            click("Chat")
+            click("Model providers")
+            enter("Profile ID", PROFILE_ID)
+            enter("Display name", PROFILE_NAME)
+            enter("Chat completions endpoint", endpoint)
+            require_requests([])
+            click("Discover models")
+            click(MODEL)
+            require_requests(["catalog"])
+            click("Save as default")
+            find(f"{PROFILE_NAME} ({PROFILE_ID}) · Default")
+            saved_provider(endpoint)
+            # No scroll or direct handler invocation: the first-use action
+            # must be actually clickable after closing the discovered list.
+            click("Use profile")
+            assert_applied_provider(endpoint)
+            require_requests(["catalog"])
+            print("PASS: installed Model discovered, saved and explicitly applied a provider without generating")
+            enter("Message", QUESTION)
+            click("Send message")
+            if not model_requested.wait(10):
+                raise RuntimeError("Installed Model did not reach its loopback streaming fixture")
+            find(ANSWER, contains=True)
+            find("Finish: stop")
+            require_requests(["catalog", "chat"])
+            print("PASS: installed Model rendered a streamed reply using the selected provider")
+        finally:
+            server.shutdown()
+            worker.join(timeout=5)
+
+
+def check_restored_provider():
+    endpoint = saved_provider()
+    # Chat is restored as the active tab. It must reopen idle, not
+    # automatically bind or replay the saved conversation.
+    find("Model providers")
+    for label in ("Chat completions endpoint", "Model name", "Message"):
+        if find(label).queryText().getText(0, -1):
+            raise RuntimeError(f"Restart unexpectedly restored Chat input {label}")
+    for node in walk(pyatspi.Registry.getDesktop(0)):
+        if node.name in (QUESTION, ANSWER, "Assistant · completed"):
+            raise RuntimeError("Restart unexpectedly restored the synthetic Chat transcript")
+    click("Model providers")
+    find(f"{PROFILE_NAME} ({PROFILE_ID}) · Default")
+    click("Use profile")
+    assert_applied_provider(endpoint)
+    print("PASS: installed Model registry survived restart; explicit selection required")
 
 
 def check_restored_workspace():
@@ -292,6 +412,15 @@ def exercise_terminal_interaction():
 
 
 def main():
+    global pyatspi
+    import pyatspi
+
+    if sys.argv[1:] == ["--provider"]:
+        exercise_provider()
+        return
+    if sys.argv[1:] == ["--check-provider"]:
+        check_restored_provider()
+        return
     if sys.argv[1:] == ["--open-terminal-interaction"]:
         click("Terminal")
         exercise_terminal_interaction()

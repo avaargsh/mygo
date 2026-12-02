@@ -95,6 +95,15 @@ widgets or the Linux installer. Before release, repeat the above UI flow
 against an actual supported model server, including a failed authentication
 attempt and explicit cancellation, and record the tested artifact identity.
 
+The Linux distribution gate also requires the installed provider smoke via
+`MYGO_VERIFY_INSTALLED_MODEL=1` and `smoke-install-linux.sh` (both archive and
+apt-installed modes). On a compatible graphical host it drives the actual
+window through AT-SPI/X11 input using a disposable local catalog/SSE fixture:
+discover, save, explicitly apply, send, restart and select the persisted
+profile. It does not require XERJ or a model download and is not a real-model
+inference or upstream cancellation gate. Do not count it as passed without
+the installed-window execution.
+
 ## Opt-in real Search → Chat → archive regression (Linux x64)
 
 For headless integration acceptance, run from the repository root with the

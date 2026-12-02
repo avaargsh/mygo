@@ -29,6 +29,8 @@ jobs:
       GOTOOLCHAIN: local
       # Installed Terminal acceptance must also run without a live Search fixture.
       MYGO_VERIFY_INSTALLED_TERMINAL: '1'
+      # Provider first-use/restart acceptance is independent of the XERJ fixture.
+      MYGO_VERIFY_INSTALLED_MODEL: '1'
       MYGO_VERIFY_INSTALLED_SEARCH: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/test/workspace-installed-search' }}
     steps:
       - uses: actions/checkout@v7
