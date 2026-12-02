@@ -41,7 +41,9 @@ func (s *shell) view(c *ui.Context) {
 		if s.paletteOpen {
 			s.renderCommandPalette(c)
 		}
-		ui.Row(c.Key("workspace-body")).Grow(1).MinHeight(0).MinWidth(0).Gap(spaceControl).Children(func() {
+		// Row defaults to cross-axis centering; the workspace panels must
+		// occupy the body height, including when their content is initially empty.
+		ui.Row(c.Key("workspace-body")).AlignItems(ui.Stretch).Grow(1).MinHeight(0).MinWidth(0).Gap(spaceControl).Children(func() {
 			s.renderActivityBar(c)
 			switch s.sidebar {
 			case panelExplorer:
