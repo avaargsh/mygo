@@ -46,6 +46,16 @@ func (p *providerPicker) result(r *model.ProviderRegistry, err error) {
 	p.registry, p.status = r, ""
 }
 
+func (p *providerPicker) save(store model.WorkspaceProviderStore, makeDefault bool) {
+	r, err := store.Put(p.draft, makeDefault)
+	p.result(r, err)
+	if err == nil {
+		// The selected model is now saved. Clear the discovery UI to make
+		// room for profile actions, without implicitly applying the profile.
+		p.resetDiscovery()
+	}
+}
+
 func (p *providerPicker) renderDiscovery(c *ui.Context) {
 	// Invalidate prior catalog and unsent credentials on endpoint edits.
 	if p.discoveryEndpoint != p.draft.Endpoint {
@@ -178,8 +188,8 @@ func (s *shell) renderProviderPicker(c *ui.Context, ch *chatViewSession) {
 		ui.TextInput(c.Key("provider-model"), &p.draft.Model).Label("Model name").MaxLength(256)
 		p.renderDiscovery(c)
 		ui.Row(c).Gap(spaceControl).Wrap().Children(func() {
-			ui.Button(c, "Save or replace profile").OnClick(func() { p.result(store.Put(p.draft, false)) })
-			ui.Button(c, "Save as default").OnClick(func() { p.result(store.Put(p.draft, true)) })
+			ui.Button(c, "Save or replace profile").OnClick(func() { p.save(store, false) })
+			ui.Button(c, "Save as default").OnClick(func() { p.save(store, true) })
 			ui.Button(c, "New profile").OnClick(func() { p.edit(model.ProviderProfile{}) })
 			ui.Button(c, "Refresh").OnClick(func() { p.result(store.Load()) })
 			ui.Button(c, "Done").OnClick(func() { p.close() })
