@@ -11,6 +11,7 @@ on:
       - 'apps/workspace/cmd/mygo/**'
       - 'apps/workspace/core/**'
       - 'plugins/xerj/**'
+      - 'plugins/terminal/**'
       - 'apps/workspace/probe-installed-search-linux.py'
       - 'apps/workspace/check-required-go-tests.py'
       - 'apps/workspace/smoke-install-linux.sh'
@@ -26,6 +27,8 @@ jobs:
     timeout-minutes: 25
     env:
       GOTOOLCHAIN: local
+      # Installed Terminal acceptance must also run without a live Search fixture.
+      MYGO_VERIFY_INSTALLED_TERMINAL: '1'
       MYGO_VERIFY_INSTALLED_SEARCH: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/test/workspace-installed-search' }}
     steps:
       - uses: actions/checkout@v7
@@ -58,12 +61,21 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-0 libayatana-appindicator3-1 xvfb xauth xdotool dbus-x11 libgl1-mesa-dri libglx-mesa0 libegl-mesa0
-          if [[ "$MYGO_VERIFY_INSTALLED_SEARCH" == true ]]; then
-            sudo apt-get install -y --no-install-recommends at-spi2-core python3-pyatspi
-          fi
+          sudo apt-get install -y --no-install-recommends at-spi2-core python3-pyatspi
           bun install --frozen-lockfile
           bun run build
           go mod verify
+      - name: Verify Linux PTY regression tests actually ran
+        env:
+          CGO_ENABLED: '1' # Race instrumentation only; desktop builds do not use cgo.
+        run: |
+          set -euo pipefail
+          test "$(go env GOVERSION)" = go1.27.4
+          go test -json -race -count=1 -timeout=2m ./plugins/terminal/internal/pty | tee "$RUNNER_TEMP/pty-tests.jsonl"
+          python3 apps/workspace/check-required-go-tests.py "$RUNNER_TEMP/pty-tests.jsonl" \
+            github.com/egoist/mygo/plugins/terminal/internal/pty::TestLinuxWaitReadableHighFD \
+            github.com/egoist/mygo/plugins/terminal/internal/pty::TestLinuxWaitReadableClosed \
+            github.com/egoist/mygo/plugins/terminal/internal/pty::TestLinuxWaitReadableInterruptedByClose
       - name: Build Linux packages
         run: go run ./cmd/mygo build -platform linux/amd64 apps/workspace/cmd/mygo
       - name: Verify Workspace reliability tests actually ran
@@ -114,6 +126,8 @@ jobs:
           sha256sum mygo-workspace_0.1.0_amd64.deb mygo-workspace-0.1.0-linux-amd64.tar.gz install.sh GO-BUILD-INFO.txt > SHA256SUMS
           sha256sum -c SHA256SUMS
       - name: Verify installed user application
+        env:
+          NO_AT_BRIDGE: '0'
         run: |
           bash -n apps/workspace/smoke-install-linux.sh
           if [[ "$MYGO_VERIFY_INSTALLED_SEARCH" == true ]]; then
@@ -131,6 +145,8 @@ jobs:
             github.com/egoist/mygo/cmd/mygo::TestInstallScript \
             github.com/egoist/mygo/cmd/mygo::TestDebCopyright
       - name: Verify apt-installed application
+        env:
+          NO_AT_BRIDGE: '0'
         run: |
           deb=apps/workspace/cmd/mygo/dist/linux-amd64/mygo-workspace_0.1.0_amd64.deb
           test "$(dpkg-query -W -f='${db:Status-Status}' mygo-workspace 2>/dev/null || true)" != installed
