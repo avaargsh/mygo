@@ -771,18 +771,27 @@ uninstall() {
 # Only the main desktop entry may establish ownership. Preserve ambiguous links.
 owns_desktop_entry() {
 	[ -f "$1" ] && [ ! -L "$1" ] || return 1
+	entry_section=legacy
+	entry_seen=0
 	while IFS= read -r line || [ -n "$line" ]; do
 		case "$line" in
-		"[Desktop Entry]") ;;
-		'['*) return 1 ;;
-		"Exec=\"$app_dir/$name\"" | "Exec=\"$app_dir/$name\" "*) return 0 ;;
-		"Exec=$app_dir/$name" | "Exec=$app_dir/$name "*)
-			case "$app_dir/$name" in *[[:space:]]*) return 1 ;; esac
-			return 0 ;;
-		Exec=*) return 1 ;;
+		"[Desktop Entry]")
+			[ "$entry_section" = legacy ] && [ "$entry_seen" = 0 ] || return 1
+			entry_section=main ;;
+		'['*) entry_section=other ;;
+		Exec=*)
+			[ "$entry_section" != other ] || continue
+			[ "$entry_seen" = 0 ] || return 1
+			case "$line" in
+			"Exec=\"$app_dir/$name\"" | "Exec=\"$app_dir/$name\" "*) ;;
+			"Exec=$app_dir/$name" | "Exec=$app_dir/$name "*)
+				case "$app_dir/$name" in *[[:space:]]*) return 1 ;; esac ;;
+			*) return 1 ;;
+			esac
+			entry_seen=1 ;;
 		esac
 	done <"$1"
-	return 1
+	[ "$entry_seen" = 1 ]
 }
 
 # ours tells whether $1 is the link to the app that install.sh makes.
