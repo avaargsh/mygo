@@ -754,17 +754,35 @@ uninstall() {
 			rm -f "$link"
 		fi
 	done
-	if [ -f "$desktop_file" ] && grep -qF "$app_dir/" "$desktop_file"; then
+	if owns_desktop_entry "$desktop_file"; then
 		rm -f "$desktop_file" "$mime_file"
 	fi
 	for entry in "$data_home"/applications/*.url-handler.desktop; do
-		if [ -f "$entry" ] && grep -qF "$app_dir/" "$entry"; then
+		if owns_desktop_entry "$entry"; then
 			rm -f "$entry"
 		fi
 	done
 	rm -rf "$app_dir"
 	update_databases
 	echo "Uninstalled $app_name. Its settings and data are still in place."
+}
+
+# owns_desktop_entry checks the executable, not references in arguments or comments.
+# Only the main desktop entry may establish ownership. Preserve ambiguous links.
+owns_desktop_entry() {
+	[ -f "$1" ] && [ ! -L "$1" ] || return 1
+	while IFS= read -r line || [ -n "$line" ]; do
+		case "$line" in
+		"[Desktop Entry]") ;;
+		'['*) return 1 ;;
+		"Exec=\"$app_dir/$name\"" | "Exec=\"$app_dir/$name\" "*) return 0 ;;
+		"Exec=$app_dir/$name" | "Exec=$app_dir/$name "*)
+			case "$app_dir/$name" in *[[:space:]]*) return 1 ;; esac
+			return 0 ;;
+		Exec=*) return 1 ;;
+		esac
+	done <"$1"
+	return 1
 }
 
 # ours tells whether $1 is the link to the app that install.sh makes.
