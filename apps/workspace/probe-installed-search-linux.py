@@ -3,8 +3,10 @@
 
 import json
 import os
+import shlex
 import subprocess
 import sys
+import tempfile
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Event, Thread
@@ -211,7 +213,92 @@ def check_restored_workspace():
     find("Search local documents")
     print("PASS: saved note restored and restored Terminal remained idle")
 
+def terminal_view():
+    """Find the terminal surface, not the identically named launcher button."""
+    deadline = time.monotonic() + 12
+    while time.monotonic() < deadline:
+        for node in walk(pyatspi.Registry.getDesktop(0)):
+            try:
+                if node.name != "Terminal" or node.getRole() == pyatspi.ROLE_PUSH_BUTTON:
+                    continue
+                if not node.getState().contains(pyatspi.STATE_FOCUSABLE):
+                    continue
+                bounds = node.queryComponent().getExtents(pyatspi.DESKTOP_COORDS)
+                return node, bounds
+            except (LookupError, NotImplementedError, RuntimeError):
+                continue
+        time.sleep(0.15)
+    raise RuntimeError("No accessible focusable Terminal surface")
+
+
+def exercise_terminal_interaction():
+    # Run in a disposable HOME with a fresh, idle Terminal tab already active.
+    home = os.environ.get("MYGO_TERMINAL_TEST_HOME")
+    if not home or not os.path.isabs(home) or os.path.realpath(home) != os.path.realpath(os.environ["HOME"]):
+        raise RuntimeError("Set MYGO_TERMINAL_TEST_HOME to the disposable application HOME")
+    find("Start shell to open a local interactive terminal.")
+    click("Start shell")
+    find("Terminal: running")
+    _, bounds = terminal_view()
+    window = find("MyGo Workspace", component=True)
+    # This dedicated probe assumes a normal desktop window, not a tiny split.
+    # A nonzero rectangle alone would accept the observed cursor-only sliver.
+    if (
+        bounds.width < 160 or bounds.height < 100
+        or bounds.x < window.x or bounds.y < window.y
+        or bounds.x + bounds.width > window.x + window.width
+        or bounds.y + bounds.height > window.y + window.height
+    ):
+        raise RuntimeError(f"Terminal surface is too small or clipped: {bounds}; window={window}")
+    print(f"PASS: Terminal surface geometry {bounds}", flush=True)
+    xdotool("mousemove", str(bounds.x + bounds.width // 2), str(bounds.y + bounds.height // 2), "click", "1")
+    deadline = time.monotonic() + 3
+    while not terminal_view()[0].getState().contains(pyatspi.STATE_FOCUSED):
+        if time.monotonic() >= deadline:
+            raise RuntimeError("Click did not focus the Terminal surface")
+        time.sleep(0.05)
+    print("PASS: Terminal surface acquired keyboard focus", flush=True)
+
+    with tempfile.TemporaryDirectory(prefix="mygo-pty-probe-", dir=home) as directory:
+        marker = os.path.join(directory, "marker")
+        size = os.path.join(directory, "size")
+        command = (
+            "printf '%s' mygo-pty-ok > " + shlex.quote(marker)
+            + "; stty size > " + shlex.quote(size)
+        )
+        xdotool("type", "--clearmodifiers", "--delay", "5", command)
+        xdotool("key", "--clearmodifiers", "Return")
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            if os.path.isfile(marker) and os.path.isfile(size):
+                with open(marker, encoding="utf-8") as file:
+                    value = file.read()
+                with open(size, encoding="utf-8") as file:
+                    dimensions = file.read().split()
+                if value == "mygo-pty-ok" and len(dimensions) == 2:
+                    rows, cols = map(int, dimensions)
+                    if rows < 4 or cols < 10:
+                        raise RuntimeError(f"Unusable PTY dimensions: {rows}x{cols}")
+                    print(f"PASS: typed command executed in PTY ({rows}x{cols})", flush=True)
+                    break
+            time.sleep(0.1)
+        else:
+            raise RuntimeError("Typed command did not produce the expected marker and PTY size")
+
+        xdotool("type", "--clearmodifiers", "--delay", "5", "exit 7")
+        xdotool("key", "--clearmodifiers", "Return")
+        find("Exit code: 7")
+        print("PASS: natural shell exit code 7 displayed", flush=True)
+
+
 def main():
+    if sys.argv[1:] == ["--open-terminal-interaction"]:
+        click("Terminal")
+        exercise_terminal_interaction()
+        return
+    if sys.argv[1:] == ["--terminal-interaction"]:
+        exercise_terminal_interaction()
+        return
     if sys.argv[1:] == ["--workspace"]:
         exercise_workspace()
         return

@@ -124,6 +124,20 @@ wait_for_state() {
   return 1
 }
 state="$XDG_CONFIG_HOME/MyGoWorkspace/state.json"
+# Exercise Terminal in its own fresh configuration before the search/browser flow.
+if [[ -n "${MYGO_XERJ_APP_LIVE_INDEX:-}" ]]; then
+  workspace_config="$XDG_CONFIG_HOME"
+  XDG_CONFIG_HOME="$work/terminal-config"
+  mkdir -p "$XDG_CONFIG_HOME"
+  state="$XDG_CONFIG_HOME/MyGoWorkspace/state.json"
+  SHELL=/bin/sh start_app
+  MYGO_TERMINAL_TEST_HOME="$HOME" /usr/bin/python3 "$probe" --open-terminal-interaction
+  xdotool key --clearmodifiers ctrl+s
+  wait_for_state
+  close_app
+  XDG_CONFIG_HOME="$workspace_config"
+  state="$XDG_CONFIG_HOME/MyGoWorkspace/state.json"
+fi
 start_app
 xdotool key --clearmodifiers ctrl+shift+e
 cancel_dirty_close
