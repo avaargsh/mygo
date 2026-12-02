@@ -99,7 +99,13 @@ jobs:
             github.com/egoist/mygo/apps/workspace/cmd/mygo::TestSearchHTTPDrainAndRestart \
             github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceSearchErrorAndRecovery \
             github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceSearchOutlivesLastTabAtDefaultSize \
-            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceSessionManagerCanCancelHiddenSearch
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceSessionManagerCanCancelHiddenSearch \
+            github.com/egoist/mygo/apps/workspace/adapters/model::TestChatArchiveRejectsLinkedWorkspaceFile \
+            github.com/egoist/mygo/apps/workspace/adapters/model::TestChatArchiveRejectsLinkedWorkspaceFile/load \
+            github.com/egoist/mygo/apps/workspace/adapters/model::TestChatArchiveRejectsLinkedWorkspaceFile/restore \
+            github.com/egoist/mygo/apps/workspace/adapters/model::TestChatArchiveRejectsLinkedWorkspaceFile/save \
+            github.com/egoist/mygo/apps/workspace/adapters/model::TestChatArchiveRejectsNamedPipe \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceChatArchiveRejectsLinkedArchive
       - name: Verify distribution files
         working-directory: apps/workspace/cmd/mygo/dist/linux-amd64
         run: |

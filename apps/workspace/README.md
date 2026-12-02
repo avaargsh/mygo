@@ -76,7 +76,10 @@ It is not evidence of a published installer or successful native UI acceptance.
   archive and confirm the restored model before sending a follow-up.
   Saving and restoring must not issue network requests. Profiles and
   archives are local plaintext; credentials are not stored in them.
-  Do not include secrets in profile fields or chat content.
+  Do not include secrets in profile fields or chat content. Chat archives must be
+  regular files in their workspace; symbolic links and special files are
+  rejected on load and save. An invalid archive leaves the current chat
+  unchanged.
 - Reopen the workspace and verify its own saved profiles are present.
   A separate workspace must not inherit them.
 
