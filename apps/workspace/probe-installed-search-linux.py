@@ -292,6 +292,10 @@ def exercise_terminal_interaction():
 
 
 def main():
+    if sys.argv[1:] == ["--open-terminal-interaction"]:
+        click("Terminal")
+        exercise_terminal_interaction()
+        return
     if sys.argv[1:] == ["--terminal-interaction"]:
         exercise_terminal_interaction()
         return
