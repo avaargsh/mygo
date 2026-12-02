@@ -403,6 +403,19 @@ exec "$MYGO_TEST_REAL_MV" "$@"
 	other := filepath.Join(home, ".local", "share", "applications", "other.url-handler.desktop")
 	os.WriteFile(handler, []byte(`Exec="`+appDir+`/my-app" %u`+"\n"), 0o644)
 	os.WriteFile(other, []byte("Exec=/usr/bin/other %u\n"), 0o644)
+	// References to this app in foreign launcher metadata or arguments do
+	// not make the launcher ours. Only its main executable establishes ownership.
+	foreignHandlers := map[string]string{
+		"comment": "Exec=/usr/bin/other %u\nComment=Reference to " + appDir + "/my-app\n",
+		"argument": "Exec=/usr/bin/other \"" + appDir + "/my-app\" %u\n",
+		"prefix": "Exec=\"" + appDir + "/my-app-helper\" %u\n",
+		"action": "[Desktop Entry]\nName=Other\n[Desktop Action Open]\nExec=\"" + appDir + "/my-app\" %u\n",
+	}
+	for name, contents := range foreignHandlers {
+		if err := os.WriteFile(filepath.Join(filepath.Dir(other), name+".url-handler.desktop"), []byte(contents), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
 	dropped := filepath.Join(binDir, "my-old-app")
 	if err := os.Symlink(filepath.Join(appDir, "my-app"), dropped); err != nil {
 		t.Fatal(err)
@@ -417,6 +430,12 @@ exec "$MYGO_TEST_REAL_MV" "$@"
 	}
 	if _, err := os.Stat(other); err != nil {
 		t.Errorf("the entry of another app was removed: %v", err)
+	}
+	for name, want := range foreignHandlers {
+		got, err := os.ReadFile(filepath.Join(filepath.Dir(other), name+".url-handler.desktop"))
+		if err != nil || string(got) != want {
+			t.Errorf("foreign handler %s changed or removed: %q, %v", name, got, err)
+		}
 	}
 	if _, err := os.Stat(notes); err != nil {
 		t.Errorf("the command of another program was removed: %v", err)
