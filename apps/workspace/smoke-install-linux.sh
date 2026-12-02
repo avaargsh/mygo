@@ -125,7 +125,8 @@ wait_for_state() {
 }
 state="$XDG_CONFIG_HOME/MyGoWorkspace/state.json"
 # Exercise Terminal in its own fresh configuration before the search/browser flow.
-if [[ -n "${MYGO_XERJ_APP_LIVE_INDEX:-}" ]]; then
+# The explicit flag also permits independent installed acceptance without XERJ.
+if [[ "${MYGO_VERIFY_INSTALLED_TERMINAL:-0}" == 1 || -n "${MYGO_XERJ_APP_LIVE_INDEX:-}" ]]; then
   workspace_config="$XDG_CONFIG_HOME"
   XDG_CONFIG_HOME="$work/terminal-config"
   mkdir -p "$XDG_CONFIG_HOME"
