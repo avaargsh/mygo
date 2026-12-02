@@ -51,11 +51,25 @@ else
   installed_notice="$app/copyright"
   desktop="$XDG_DATA_HOME/applications/mygo-workspace.desktop"
 fi
-test -x "$launcher"
-test -s "$app/libghostty-vt.so"
+# A version string and an installation success message do not prove that the
+# installed launcher is about to execute this candidate. The checksummed TAR
+# is the common reference for both installation modes.
+if ! [[ -x "$launcher" && -L "$launcher" ]] ||
+   [[ "$(readlink -f -- "$launcher")" != "$(readlink -f -- "$app/mygo-workspace")" ]]; then
+  echo 'FAIL: installed launcher does not resolve to the candidate executable' >&2
+  exit 1
+fi
+for payload in mygo-workspace libghostty-vt.so; do
+  if ! [[ -f "$app/$payload" && ! -L "$app/$payload" ]] ||
+     ! tar -xOzf "$archive" "$payload" | cmp - "$app/$payload"; then
+    echo "FAIL: installed $payload does not match the checksummed archive" >&2
+    exit 1
+  fi
+done
 test -s "$installed_notice"
 tar -xOzf "$archive" copyright | cmp - "$installed_notice"
 test -s "$desktop"
+echo 'PASS: installed launcher, executable, library and notice match candidate payload'
 start_app() {
   "$launcher" >>"$work/app.log" 2>&1 &
   pid=$!

@@ -104,6 +104,13 @@ profile. It does not require XERJ or a model download and is not a real-model
 inference or upstream cancellation gate. Do not count it as passed without
 the installed-window execution.
 
+The distribution gate compares TAR and DEB executable/library bytes with
+the exact clean build and verifies its VCS revision. The installed smoke
+checks the actual launcher target and installed executable/library/notice
+against the checksummed archive before launching either installation mode.
+The negative provenance regression runs without a display and must reject
+altered or symlinked payloads before execution.
+
 ## Opt-in real Search → Chat → archive regression (Linux x64)
 
 For headless integration acceptance, run from the repository root with the

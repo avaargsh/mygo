@@ -13,6 +13,7 @@ on:
       - 'plugins/xerj/**'
       - 'plugins/terminal/**'
       - 'apps/workspace/probe-installed-search-linux.py'
+      - 'apps/workspace/test-installed-payload-linux.py'
       - 'apps/workspace/check-required-go-tests.py'
       - 'apps/workspace/smoke-install-linux.sh'
       - 'apps/workspace/smoke-search-xerj-linux.sh'
@@ -112,9 +113,13 @@ jobs:
           tmp=$(mktemp -d)
           trap 'rm -rf -- "$tmp"' EXIT
           dpkg-deb -x mygo-workspace_0.1.0_amd64.deb "$tmp"
+          cmp mygo-workspace "$tmp/opt/mygo-workspace/mygo-workspace"
+          tar -xOzf mygo-workspace-0.1.0-linux-amd64.tar.gz mygo-workspace | cmp mygo-workspace -
+          cmp libghostty-vt.so "$tmp/opt/mygo-workspace/libghostty-vt.so"
           cmp "$notice" "$tmp/usr/share/doc/mygo-workspace/copyright"
           tar -xOzf mygo-workspace-0.1.0-linux-amd64.tar.gz copyright | cmp "$notice" -
           tar -xOzf mygo-workspace-0.1.0-linux-amd64.tar.gz libghostty-vt.so > "$tmp/ghostty-tar.so"
+          cmp libghostty-vt.so "$tmp/ghostty-tar.so"
           python3 ../../../../check-linux-native-notices.py "$tmp/opt/mygo-workspace/libghostty-vt.so" "$tmp/ghostty-tar.so"
           # Distinguish dynamic dependencies from the pinned static components.
           readelf -d "$tmp/opt/mygo-workspace/libghostty-vt.so" | grep '(NEEDED)'
@@ -122,6 +127,9 @@ jobs:
           python3 -c 'from pathlib import Path; data = Path("mygo-workspace").read_bytes(); print("Terminal theme name markers:", [name for name in ("Belafonte Day", "Belafonte Night") if name.encode() in data])'
           go version -m ./mygo-workspace > GO-BUILD-INFO.txt
           cat GO-BUILD-INFO.txt
+          grep -F "vcs.revision=$GITHUB_SHA" GO-BUILD-INFO.txt
+          grep -F 'vcs.modified=false' GO-BUILD-INFO.txt
+          grep -F 'CGO_ENABLED=0' GO-BUILD-INFO.txt
           # A changed binary inventory needs a new notice review.
           awk '$1 == "dep" { print $2, $3, $4 }' GO-BUILD-INFO.txt | LC_ALL=C sort > "$tmp/go-modules"
           diff -u ../../../../linux-go-notices.modules "$tmp/go-modules"
@@ -132,6 +140,7 @@ jobs:
           NO_AT_BRIDGE: '0'
         run: |
           bash -n apps/workspace/smoke-install-linux.sh
+          python3 apps/workspace/test-installed-payload-linux.py
           if [[ "$MYGO_VERIFY_INSTALLED_SEARCH" == true ]]; then
             NO_AT_BRIDGE=0 xvfb-run -a dbus-run-session -- bash apps/workspace/smoke-search-xerj-linux.sh bash apps/workspace/smoke-install-linux.sh apps/workspace/cmd/mygo/dist/linux-amd64
           else
