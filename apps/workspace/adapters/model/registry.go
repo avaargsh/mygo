@@ -99,6 +99,19 @@ type providerRegistryFile struct {
 	Profiles  []ProviderProfile `json:"profiles"`
 }
 
+// registryFileInfo rejects links and special files before opening or replacing
+// a registry. A FIFO, for example, can block the UI in os.Open indefinitely.
+func registryFileInfo(path string) (os.FileInfo, error) {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, errors.New("provider registry is not a regular file")
+	}
+	return info, nil
+}
+
 // SaveProviderRegistry writes the complete snapshot to a private temporary
 // file and replaces the destination on success. Callers serialize writes to
 // the same path. Cross-platform crash durability is not established.
@@ -112,6 +125,9 @@ func SaveProviderRegistry(path string, r *ProviderRegistry) error {
 	}
 	if len(data) > maxProviderRegistryBytes {
 		return errors.New("provider registry exceeds size limit")
+	}
+	if _, err := registryFileInfo(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
 	}
 	f, err := os.CreateTemp(filepath.Dir(path), ".providers-*")
 	if err != nil {
@@ -134,11 +150,22 @@ func SaveProviderRegistry(path string, r *ProviderRegistry) error {
 // LoadProviderRegistry validates the whole file before returning a snapshot.
 // Missing and malformed files return errors; no default is silently chosen.
 func LoadProviderRegistry(path string) (*ProviderRegistry, error) {
+	info, err := registryFileInfo(path)
+	if err != nil {
+		return nil, err
+	}
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
+	opened, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !opened.Mode().IsRegular() || !os.SameFile(info, opened) {
+		return nil, errors.New("provider registry changed during open")
+	}
 	data, err := io.ReadAll(io.LimitReader(f, maxProviderRegistryBytes+1))
 	if err != nil {
 		return nil, err
