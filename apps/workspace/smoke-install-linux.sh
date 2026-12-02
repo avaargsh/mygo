@@ -36,8 +36,24 @@ export XDG_DATA_HOME="$HOME/.local/share"
 export XDG_CACHE_HOME="$HOME/.cache"
 mkdir -p "$HOME" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_CACHE_HOME"
 cd "$dist"
-sha256sum -c SHA256SUMS
 archive=mygo-workspace-0.1.0-linux-amd64.tar.gz
+# Checking a manifest does not prove that it lists every required artifact.
+# Require exactly one canonical record for each artifact used by this mode.
+required=("$archive" install.sh)
+if [[ "$mode" == --deb-installed ]]; then
+  required=("$archive" mygo-workspace_0.1.0_amd64.deb)
+fi
+for artifact in "${required[@]}"; do
+  if ! awk -v name="$artifact" '
+    length($1) == 64 && $1 ~ /^[[:xdigit:]]+$/ &&
+      (substr($0, 65) == "  " name || substr($0, 65) == " *" name) { count++ }
+    END { exit count != 1 }
+  ' SHA256SUMS; then
+    echo "FAIL: SHA256SUMS must contain exactly one entry for $artifact" >&2
+    exit 1
+  fi
+done
+sha256sum --strict -c SHA256SUMS
 if [[ "$mode" == --deb-installed ]]; then
   test "$(dpkg-query -W -f='${Status} ${Version}' mygo-workspace)" = 'install ok installed 0.1.0'
   launcher=/usr/bin/mygo-workspace

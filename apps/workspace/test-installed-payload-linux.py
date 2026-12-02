@@ -19,6 +19,56 @@ class InstalledPayloadTest(unittest.TestCase):
             with self.subTest(kind=kind):
                 self.check_payload(kind)
 
+    def test_manifest_covers_required_artifacts_before_install(self):
+        for kind in ("missing-archive", "missing-installer", "duplicate-archive",
+                     "duplicate-installer", "malformed", "bad-digest", "valid"):
+            with self.subTest(kind=kind), tempfile.TemporaryDirectory() as name:
+                dist = pathlib.Path(name)
+                marker = dist / "installer-ran"
+                archive = dist / "mygo-workspace-0.1.0-linux-amd64.tar.gz"
+                archive.write_bytes(b"synthetic archive fixture")
+                installer = dist / "install.sh"
+                installer.write_text('#!/bin/sh\nprintf ran > "$MYGO_FIXTURE_MARKER"\nexit 17\n')
+                a, i = (f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n"
+                        for p in (archive, installer))
+                entries = {
+                    "missing-archive": i, "missing-installer": a,
+                    "duplicate-archive": a + a + i, "duplicate-installer": a + i + i,
+                    "malformed": a + i + "not a checksum\n",
+                    "bad-digest": "0" * 64 + a[64:] + i, "valid": a + i,
+                }[kind]
+                (dist / "SHA256SUMS").write_text(entries)
+                p = subprocess.run(
+                    ["bash", str(SMOKE), str(dist)],
+                    env={**os.environ, "MYGO_FIXTURE_MARKER": str(marker)},
+                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=10,
+                )
+                if kind == "valid":
+                    self.assertTrue(marker.exists(), p.stdout)
+                    self.assertEqual(p.returncode, 17, p.stdout)
+                else:
+                    self.assertFalse(marker.exists(), f"unchecked {kind} installer ran: {p.stdout}")
+                    self.assertNotEqual(p.returncode, 0, p.stdout)
+                    if kind.startswith(("missing-", "duplicate-")):
+                        self.assertIn("FAIL: SHA256SUMS must contain exactly one entry for", p.stdout)
+                print(f"PASS: manifest {kind}", flush=True)
+
+    def test_deb_manifest_requires_package_before_query(self):
+        with tempfile.TemporaryDirectory() as name:
+            dist = pathlib.Path(name)
+            archive = dist / "mygo-workspace-0.1.0-linux-amd64.tar.gz"
+            archive.write_bytes(b"synthetic archive fixture")
+            (dist / "SHA256SUMS").write_text(
+                f"{hashlib.sha256(archive.read_bytes()).hexdigest()}  {archive.name}\n"
+            )
+            p = subprocess.run(
+                ["bash", str(SMOKE), str(dist), "--deb-installed"],
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=10,
+            )
+            self.assertNotEqual(p.returncode, 0, p.stdout)
+            self.assertIn("FAIL: SHA256SUMS must contain exactly one entry for mygo-workspace_0.1.0_amd64.deb", p.stdout)
+            print("PASS: missing DEB manifest entry", flush=True)
+
     def check_payload(self, kind):
         with tempfile.TemporaryDirectory(prefix="mygo-provenance-") as name:
             root = pathlib.Path(name)
