@@ -13,6 +13,7 @@ on:
       - 'plugins/xerj/**'
       - 'plugins/terminal/**'
       - 'apps/workspace/probe-installed-search-linux.py'
+      - 'apps/workspace/test-installed-payload-linux.py'
       - 'apps/workspace/check-required-go-tests.py'
       - 'apps/workspace/smoke-install-linux.sh'
       - 'apps/workspace/smoke-search-xerj-linux.sh'
@@ -130,6 +131,7 @@ jobs:
           NO_AT_BRIDGE: '0'
         run: |
           bash -n apps/workspace/smoke-install-linux.sh
+          python3 apps/workspace/test-installed-payload-linux.py
           if [[ "$MYGO_VERIFY_INSTALLED_SEARCH" == true ]]; then
             NO_AT_BRIDGE=0 xvfb-run -a dbus-run-session -- bash apps/workspace/smoke-search-xerj-linux.sh bash apps/workspace/smoke-install-linux.sh apps/workspace/cmd/mygo/dist/linux-amd64
           else
