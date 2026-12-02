@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # CI acceptance only: exercise a local build in a disposable HOME.
 set -euo pipefail
-if [[ $# -lt 1 || $# -gt 2 || ( $# == 2 && $2 != --deb-installed ) ]]; then
-  echo 'Usage: smoke-install-linux.sh DIST_DIRECTORY [--deb-installed]' >&2
+if [[ $# -lt 1 || $# -gt 2 || ( $# == 2 && $2 != --deb-installed && $2 != --verify-deb ) ]]; then
+  echo 'Usage: smoke-install-linux.sh DIST_DIRECTORY [--deb-installed | --verify-deb]' >&2
   exit 2
 fi
 dist=$(cd "$1" && pwd -P)
@@ -40,7 +40,7 @@ archive=mygo-workspace-0.1.0-linux-amd64.tar.gz
 # Checking a manifest does not prove that it lists every required artifact.
 # Require exactly one canonical record for each artifact used by this mode.
 required=("$archive" install.sh)
-if [[ "$mode" == --deb-installed ]]; then
+if [[ "$mode" == --deb-installed || "$mode" == --verify-deb ]]; then
   required=("$archive" mygo-workspace_0.1.0_amd64.deb)
 fi
 for artifact in "${required[@]}"; do
@@ -54,6 +54,11 @@ for artifact in "${required[@]}"; do
   fi
 done
 sha256sum --strict -c SHA256SUMS
+# CI can verify the candidate before apt is allowed to execute package scripts.
+if [[ "$mode" == --verify-deb ]]; then
+  echo 'PASS: DEB and TAR checksums verified before installation'
+  exit 0
+fi
 if [[ "$mode" == --deb-installed ]]; then
   test "$(dpkg-query -W -f='${Status} ${Version}' mygo-workspace)" = 'install ok installed 0.1.0'
   launcher=/usr/bin/mygo-workspace
