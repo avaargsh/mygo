@@ -1,14 +1,16 @@
 package core
 
 import (
+	"fmt"
 	"io/fs"
+	"strings"
 	"testing"
 	"testing/fstest"
 )
 
 func TestFilesBrowseAndParent(t *testing.T) {
 	root := fstest.MapFS{"docs/a.md": {Data: []byte("a")}, "readme.txt": {Data: []byte("hello")}}
-	b, err := NewFileBrowser(root)
+	b, err := newFileBrowser(root, root.Open)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -31,7 +33,7 @@ func TestFilesBrowseAndParent(t *testing.T) {
 
 func TestFilesRejectInvalidNavigation(t *testing.T) {
 	root := fstest.MapFS{"docs/a": {}, "link": {Mode: fs.ModeSymlink}, "file": {}}
-	b, err := NewFileBrowser(root)
+	b, err := newFileBrowser(root, root.Open)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,7 +51,7 @@ func TestFilesRejectInvalidNavigation(t *testing.T) {
 
 func TestFilesRefreshFailurePreservesSnapshot(t *testing.T) {
 	root := fstest.MapFS{"docs/a": {}}
-	b, err := NewFileBrowser(root)
+	b, err := newFileBrowser(root, root.Open)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +69,7 @@ func TestFilesReadBoundedRegularText(t *testing.T) {
 		"docs/readme.md": {Data: []byte("# MyGo")},
 		"docs/large.txt": {Data: []byte("123456")},
 	}
-	b, err := NewFileBrowser(root)
+	b, err := newFileBrowser(root, root.Open)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,9 +94,9 @@ func TestFilesReadBoundedRegularText(t *testing.T) {
 func TestFilesReadRejectsUnlistedPathsDirectoriesAndSymlinks(t *testing.T) {
 	root := fstest.MapFS{
 		"docs/readme.md": {Data: []byte("safe")},
-		"docs/link": {Mode: fs.ModeSymlink},
+		"docs/link":      {Mode: fs.ModeSymlink},
 	}
-	b, err := NewFileBrowser(root)
+	b, err := newFileBrowser(root, root.Open)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,12 +118,34 @@ func TestFilesReadRejectsUnlistedPathsDirectoriesAndSymlinks(t *testing.T) {
 
 func TestFilesReadRejectsChangedNonRegularEntry(t *testing.T) {
 	root := fstest.MapFS{"file.txt": {Data: []byte("before")}}
-	b, err := NewFileBrowser(root)
+	b, err := newFileBrowser(root, root.Open)
 	if err != nil {
 		t.Fatal(err)
 	}
 	root["file.txt"] = &fstest.MapFile{Mode: fs.ModeDir}
 	if _, err := b.ReadFile("file.txt", 64); err == nil {
 		t.Fatal("entry changed to directory but was still read")
+	}
+}
+
+func TestFilesListingLimitPreservesSnapshot(t *testing.T) {
+	root := fstest.MapFS{}
+	for i := 4999; i >= 0; i-- {
+		root[fmt.Sprintf("file-%04d", i)] = &fstest.MapFile{}
+	}
+	b, err := newFileBrowser(root, root.Open)
+	if err != nil {
+		t.Fatal(err)
+	}
+	entries := b.Entries()
+	if len(entries) != 5000 || entries[0].Name != "file-0000" || entries[4999].Name != "file-4999" {
+		t.Fatal("exact-limit listing was incomplete or unsorted")
+	}
+	root["file-5000"] = &fstest.MapFile{}
+	if err := b.Refresh(); err == nil || !strings.Contains(err.Error(), "5000-entry") {
+		t.Fatalf("over-limit listing: %v", err)
+	}
+	if got := b.Entries(); len(got) != 5000 || got[4999].Name != "file-4999" || b.Path() != "." {
+		t.Fatal("failed refresh lost previous listing")
 	}
 }

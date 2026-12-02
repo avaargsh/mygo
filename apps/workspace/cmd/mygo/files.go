@@ -68,7 +68,7 @@ func (s *shell) selectFilesRoot(f *filesSession) {
 		s.status = "Directory open failed: " + err.Error()
 		return
 	}
-	browser, err := core.NewFileBrowser(root.FS())
+	browser, err := core.NewFileBrowser(root)
 	if err != nil {
 		root.Close()
 		s.status = "Directory listing failed: " + err.Error()

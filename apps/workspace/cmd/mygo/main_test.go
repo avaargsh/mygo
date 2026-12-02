@@ -182,7 +182,7 @@ func TestFilesRootGrantAndRevoke(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	browser, err := core.NewFileBrowser(root.FS())
+	browser, err := core.NewFileBrowser(root)
 	if err != nil {
 		root.Close()
 		t.Fatal(err)
@@ -255,7 +255,7 @@ func TestFilesViewPreviewsAndClosesTextFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	browser, err := core.NewFileBrowser(root.FS())
+	browser, err := core.NewFileBrowser(root)
 	if err != nil {
 		root.Close()
 		t.Fatal(err)
@@ -301,7 +301,7 @@ func TestFilesViewRejectsBinaryPreview(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	browser, err := core.NewFileBrowser(root.FS())
+	browser, err := core.NewFileBrowser(root)
 	if err != nil {
 		root.Close()
 		t.Fatal(err)

@@ -95,6 +95,20 @@ jobs:
             github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceLiveTerminalLayoutAndInput \
             github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceLiveTerminalLayoutAndInput/default \
             github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceLiveTerminalLayoutAndInput/large \
+            github.com/egoist/mygo/apps/workspace/core::TestFilesRejectStaleRootEntries \
+            github.com/egoist/mygo/apps/workspace/core::TestFilesRejectStaleRootEntries/file-link \
+            github.com/egoist/mygo/apps/workspace/core::TestFilesRejectStaleRootEntries/directory-link \
+            github.com/egoist/mygo/apps/workspace/core::TestFilesRejectStaleRootEntries/ancestor-link \
+            github.com/egoist/mygo/apps/workspace/core::TestFilesRejectStaleRootEntries/file-fifo \
+            github.com/egoist/mygo/apps/workspace/core::TestFilesRejectStaleRootEntries/directory-fifo \
+            github.com/egoist/mygo/apps/workspace/core::TestFilesRejectStaleRootEntries/current-fifo \
+            github.com/egoist/mygo/apps/workspace/core::TestFilesRejectReplacementDuringOpen \
+            github.com/egoist/mygo/apps/workspace/core::TestFilesRejectReplacementDuringOpen/file-fifo \
+            github.com/egoist/mygo/apps/workspace/core::TestFilesRejectReplacementDuringOpen/directory-fifo \
+            github.com/egoist/mygo/apps/workspace/core::TestFilesRejectReplacementDuringOpen/file-link \
+            github.com/egoist/mygo/apps/workspace/core::TestFilesRejectReplacementDuringOpen/file-replaced \
+            github.com/egoist/mygo/apps/workspace/core::TestFilesListingLimitPreservesSnapshot \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestFilesViewRejectsStaleLinkAndRecovers \
             github.com/egoist/mygo/apps/workspace/core::TestWorkspacePrivateFilesRejectLinks \
             github.com/egoist/mygo/apps/workspace/core::TestWorkspacePrivateFilesRejectLinks/state.json/existing \
             github.com/egoist/mygo/apps/workspace/core::TestWorkspacePrivateFilesRejectLinks/state.json/dangling \

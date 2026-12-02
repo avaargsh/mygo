@@ -407,12 +407,12 @@ pending. The user's updated host is not connected to this execution container.
 
 Open Files, choose a folder using the native picker, and browse its directory
 entries. Parent and Refresh are supported. The production adapter uses Go
-os.OpenRoot and Root.FS for traversal containment; the core validates single
+os.OpenRoot for traversal containment; the core validates single
 directory names and refuses non-directory entries. Root grants are memory-only
 and can be revoked even when their view is hidden. Restoring a Files tab does
 not access any directory. Bounded UTF-8 text preview is available; editing, upload, recursive scan
 and deletion are not implemented. Directory reads are synchronous; the
-5000-entry display limit is checked after enumeration. Large or slow
+5000-entry limit stops enumeration after at most 5001 entries. Large or slow
 filesystems still need a bounded asynchronous listing implementation.
 
 Core tests: 30/30 passed in the isolated Go 1.23.2 container, including 3 new
@@ -465,8 +465,12 @@ native UI build and updated cloud-host verification remain pending.
 Files now marks regular files and symlinks separately. A selected regular file
 can be previewed as UTF-8 text. The core only reads a single filename present
 in the current directory snapshot, rejects path separators, directories,
-symlinks and non-regular files, checks the opened file type and size, and
-limits one read to at most 1 MiB. The UI uses a stricter 256 KiB limit and
+symlinks and non-regular files, rechecks the path and opened handle before
+reading, and limits one read to at most 1 MiB. Stale entries replaced by
+links or special files are rejected, including changed ancestor directories.
+On Unix, nonblocking rooted opens prevent a substituted FIFO from hanging
+the open even between checks. Failed navigation and refresh retain the
+previous listing; refresh after correcting a path restores normal use. The UI uses a stricter 256 KiB limit and
 rejects invalid UTF-8. Preview is read-only; there is no edit, save, delete,
 upload, recursive indexing or arbitrary file-open action. A directory grant
 is still memory-only and revocable.
@@ -474,8 +478,8 @@ is still memory-only and revocable.
 The file provider remains synchronous. Large directory enumeration and
 preview reads may block the UI; bounded asynchronous I/O and cancellation
 are follow-up work. The OS-root adapter confines access to the selected root,
-but this feature is not a malware scanner and does not inspect file contents
-for safety.
+but path checks are not atomic against concurrent renames, hard links are
+not excluded, and this feature is not a malware scanner.
 
 ## Command Palette (M2 next slice)
 
