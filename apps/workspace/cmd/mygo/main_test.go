@@ -278,6 +278,7 @@ func TestFilesViewPreviewsAndClosesTextFile(t *testing.T) {
 	if err := tt.Click("Preview: README.md"); err != nil {
 		t.Fatal(err)
 	}
+	waitFiles(t, session, tt)
 	if session.preview != "# MyGo Workspace" || session.previewErr != "" {
 		t.Fatalf("unexpected preview: %+v", session)
 	}
@@ -307,8 +308,8 @@ func TestFilesViewRejectsBinaryPreview(t *testing.T) {
 		t.Fatal(err)
 	}
 	f := &filesSession{root: root, browser: browser}
-	s := &shell{}
-	s.previewFile(f, "binary.bin")
+	f.previewFile("binary.bin", nil)
+	waitFiles(t, f, nil)
 	if f.preview != "" || f.previewErr != "preview supports UTF-8 text files only" {
 		t.Fatalf("binary preview was not rejected: %+v", f)
 	}

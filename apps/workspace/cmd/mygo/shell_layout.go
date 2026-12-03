@@ -21,6 +21,9 @@ const activityWidth = 76
 const sidebarWidth = 160
 
 func (s *shell) view(c *ui.Context) {
+	if f := s.filesSession(); f != nil {
+		f.collect()
+	}
 	snapshot := s.workspace.Snapshot()
 	ui.Themed(c, workspaceTheme(c)).Fill().Padding(spaceControl).Gap(spaceControl).Children(func() {
 		ui.Row(c.Key("workspace-header")).Gap(spaceControl).Wrap().Children(func() {
@@ -150,7 +153,7 @@ func (s *shell) renderSessionManager(c *ui.Context, snapshot core.WorkspaceSnaps
 						ui.Button(c.Key("cancel-hidden-search"), "Cancel hidden search").OnClick(f.stop)
 					}
 				}
-				if f := s.filesSession(); f != nil && f.browser != nil && core.SessionOwner(snapshot, "files") == "" {
+				if f := s.filesSession(); f != nil && (f.browser != nil || f.pending != nil) && core.SessionOwner(snapshot, "files") == "" {
 					ui.Button(c.Key("revoke-hidden-files"), "Revoke hidden folder access").OnClick(func() { s.fileResult(f.close()) })
 				}
 				if n := s.note(); n != nil && n.Dirty() {

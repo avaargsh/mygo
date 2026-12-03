@@ -50,6 +50,7 @@ func TestFilesViewRejectsStaleLinkAndRecovers(t *testing.T) {
 	if err := tt.Click("Preview: README.md"); err != nil {
 		t.Fatal(err)
 	}
+	waitFiles(t, f, tt)
 	if f.preview != "" || f.previewErr == "" {
 		t.Fatalf("stale preview exposed content or hid error: %+v", f)
 	}
@@ -59,6 +60,7 @@ func TestFilesViewRejectsStaleLinkAndRecovers(t *testing.T) {
 	if err := tt.Click("Refresh files"); err != nil {
 		t.Fatal(err)
 	}
+	waitFiles(t, f, tt)
 	if _, ok := tt.Find("Unsupported: README.md"); !ok {
 		t.Fatal("refresh did not mark the link unsupported")
 	}
@@ -71,9 +73,11 @@ func TestFilesViewRejectsStaleLinkAndRecovers(t *testing.T) {
 	if err := tt.Click("Refresh files"); err != nil {
 		t.Fatal(err)
 	}
+	waitFiles(t, f, tt)
 	if err := tt.Click("Preview: README.md"); err != nil {
 		t.Fatal(err)
 	}
+	waitFiles(t, f, tt)
 	if f.preview != "original text" || f.previewErr != "" {
 		t.Fatalf("preview did not recover: %+v", f)
 	}

@@ -411,9 +411,10 @@ os.OpenRoot for traversal containment; the core validates single
 directory names and refuses non-directory entries. Root grants are memory-only
 and can be revoked even when their view is hidden. Restoring a Files tab does
 not access any directory. Bounded UTF-8 text preview is available; editing, upload, recursive scan
-and deletion are not implemented. Directory reads are synchronous; the
-5000-entry limit stops enumeration after at most 5001 entries. Large or slow
-filesystems still need a bounded asynchronous listing implementation.
+and deletion are not implemented. Directory reads run off the UI thread; the
+5000-entry limit stops enumeration after at most 5001 entries. A pending
+operation can be canceled or its folder grant revoked without blocking the
+interface on the operation.
 
 Core tests: 30/30 passed in the isolated Go 1.23.2 container, including 3 new
 RED-to-GREEN file navigation tests, race detection and vet. The remote files.go
@@ -475,9 +476,16 @@ rejects invalid UTF-8. Preview is read-only; there is no edit, save, delete,
 upload, recursive indexing or arbitrary file-open action. A directory grant
 is still memory-only and revocable.
 
-The file provider remains synchronous. Large directory enumeration and
-preview reads may block the UI; bounded asynchronous I/O and cancellation
-are follow-up work. The OS-root adapter confines access to the selected root,
+Files runs folder open, listing, navigation and preview on a background
+worker (at most one operation per workspace Files session). The UI owns the
+last successful listing and collects a completed result on the UI thread; a
+failed folder selection preserves the previous grant. Closing or switching
+tabs does not cancel work. Cancel discards even a queued completion; revoke
+also closes the active root. A hidden pending grant can be revoked through
+Session Manager. Until an abandoned operation returns and any new root is
+closed, new operations are disabled. This does not force an uninterruptible
+kernel filesystem call to terminate; the UI remains interactive while waiting.
+The OS-root adapter confines access to the selected root,
 but path checks are not atomic against concurrent renames, hard links are
 not excluded, and this feature is not a malware scanner.
 
