@@ -110,7 +110,12 @@ func (b *FileBrowser) load(p string) error {
 	if err != nil {
 		return err
 	}
-	defer file.Close()
+	closed := false
+	defer func() {
+		if !closed {
+			_ = file.Close()
+		}
+	}()
 	dir, ok := file.(fs.ReadDirFile)
 	if !ok {
 		return errors.New("filesystem does not support bounded directory listing")
@@ -144,6 +149,11 @@ func (b *FileBrowser) load(p string) error {
 			Name: e.Name(), Directory: e.IsDir(),
 			Regular: mode.IsRegular(), Symlink: mode&fs.ModeSymlink != 0,
 		})
+	}
+	// Do not publish a new snapshot if closing the directory fails.
+	closed = true
+	if err := file.Close(); err != nil {
+		return err
 	}
 	b.current, b.entries = p, next
 	return nil
