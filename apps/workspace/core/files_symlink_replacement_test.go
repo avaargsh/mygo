@@ -1,6 +1,7 @@
 package core
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
@@ -48,5 +49,61 @@ func TestFilesReadRejectsEntryReplacedWithSymlink(t *testing.T) {
 				t.Fatalf("read followed a symlink replacement and returned %q", got)
 			}
 		})
+	}
+}
+
+type replacePathAfterOpenFS struct {
+	fs.ReadLinkFS
+	rootDir string
+	name    string
+	target  string
+}
+
+func (f replacePathAfterOpenFS) Open(name string) (fs.File, error) {
+	file, err := f.ReadLinkFS.Open(name)
+	if err != nil || name != f.name {
+		return file, err
+	}
+	path := filepath.Join(f.rootDir, f.name)
+	if err := os.Remove(path); err != nil {
+		_ = file.Close()
+		return nil, err
+	}
+	if err := os.Symlink(f.target, path); err != nil {
+		_ = file.Close()
+		return nil, err
+	}
+	return file, nil
+}
+
+func TestFilesReadRejectsPathReplacedAfterOpen(t *testing.T) {
+	rootDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(rootDir, "visible.txt"), []byte("visible"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(rootDir, "hidden.txt"), []byte("hidden"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(rootDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	rootFS, ok := root.FS().(fs.ReadLinkFS)
+	if !ok {
+		t.Fatal("os.Root filesystem does not expose no-follow metadata")
+	}
+	fsys := replacePathAfterOpenFS{
+		ReadLinkFS: rootFS,
+		rootDir:    rootDir,
+		name:       "visible.txt",
+		target:     "hidden.txt",
+	}
+	b, err := NewFileBrowser(fsys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := b.ReadFile("visible.txt", 64); err == nil {
+		t.Fatalf("read returned %q after its path became a symlink", got)
 	}
 }
