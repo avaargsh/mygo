@@ -1,0 +1,182 @@
+name: Workspace Real Model Acceptance
+
+on:
+  push:
+    branches:
+      - main
+      - fix/workspace-model-endpoint-port
+      - ci/mygo-real-model-acceptance-20261204
+  pull_request:
+    branches:
+      - main
+      - fix/workspace-model-endpoint-port
+    paths:
+      - '.github/workflows/workspace-real-model.yml'
+      - 'apps/workspace/smoke-search-model-linux.sh'
+      - 'apps/workspace/cmd/mygo/**'
+      - 'apps/workspace/core/**'
+      - 'apps/workspace/adapters/model/**'
+      - 'go.mod'
+      - 'go.sum'
+      - 'bun.lock'
+      - 'bun.lockb'
+      - '.bun-version'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: workspace-real-model-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  real-model-linux:
+    name: Real XERJ + Qwen inference (Linux x64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CGO_ENABLED: '1'
+      GOTOOLCHAIN: local
+      GOPROXY: https://proxy.golang.org,direct
+      GOSUMDB: sum.golang.org
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # For pull_request, test the exact synthetic merge commit.
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Verify tested source identity
+        env:
+          EXPECTED_SHA: ${{ github.sha }}
+          EVENT_NAME: ${{ github.event_name }}
+          EXPECTED_BASE: ${{ github.event.pull_request.base.sha }}
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          if [ "$EVENT_NAME" = pull_request ]; then
+            test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+            test "$(git rev-parse HEAD^2)" = "$EXPECTED_HEAD"
+          fi
+          printf 'commit=%s\ntree=%s\n' "$(git rev-parse HEAD)" "$(git rev-parse 'HEAD^{tree}')" | tee "$RUNNER_TEMP/source-identity.txt"
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.27.4'
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+
+      - name: Prepare Linux, Go and frontend dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-0 libayatana-appindicator3-1 \
+            xvfb xauth xdotool dbus-x11 \
+            libgl1-mesa-dri libglx-mesa0 libegl-mesa0 \
+            curl ca-certificates python3
+          bun install --frozen-lockfile
+          bun run build
+          go mod download
+          go mod verify
+          test "$(go env GOVERSION)" = go1.27.4
+
+      - name: Download and verify pinned real-model fixtures
+        id: fixtures
+        env:
+          FIXTURE_DIR: ${{ runner.temp }}/mygo-real-model
+        run: |
+          set -euo pipefail
+          mkdir -p "$FIXTURE_DIR/llama"
+          XERJ_ARCHIVE="$FIXTURE_DIR/xerj-1.0.0-rc.103-x86_64-unknown-linux-musl.tar.gz"
+          LLAMA_ARCHIVE="$FIXTURE_DIR/llama-b12909-bin-ubuntu-x64.tar.gz"
+          MODEL="$FIXTURE_DIR/qwen2.5-0.5b-instruct-q4_0.gguf"
+
+          curl -fL --retry 3 --retry-all-errors --connect-timeout 20 --max-time 600 \
+            'https://github.com/xerj-org/xerj/releases/download/v1.0.0-rc.103/xerj-1.0.0-rc.103-x86_64-unknown-linux-musl.tar.gz' \
+            -o "$XERJ_ARCHIVE"
+          curl -fL --retry 3 --retry-all-errors --connect-timeout 20 --max-time 600 \
+            'https://github.com/ggml-org/llama.cpp/releases/download/b12909/llama-b12909-bin-ubuntu-x64.tar.gz' \
+            -o "$LLAMA_ARCHIVE"
+          curl -fL --retry 3 --retry-all-errors --connect-timeout 20 --max-time 900 \
+            'https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q4_0.gguf?download=true' \
+            -o "$MODEL"
+
+          printf '%s  %s\n' \
+            'cfb2b680ef0f8528c873a5056d4e1e6842b0a53b30d3ee5282dc7cb6d9dbe78b' "$XERJ_ARCHIVE" \
+            'ccccd27421ff50287d7cccc4a6e333f519693cbe5077f2c6af333fc562b7457d' "$LLAMA_ARCHIVE" \
+            '7671c0c304e6ce5a7fc577bcb12aba01e2c155cc2efd29b2213c95b18edaf6ed' "$MODEL" \
+            | sha256sum --check --status
+          echo 'PASS: all pinned fixture SHA-256 digests match'
+
+          mapfile -t xerj_entries < <(tar -tzf "$XERJ_ARCHIVE" | grep -E '(^|/)xerj$')
+          test "${#xerj_entries[@]}" -eq 1
+          tar -xOzf "$XERJ_ARCHIVE" "${xerj_entries[0]}" > "$FIXTURE_DIR/xerj"
+          chmod 700 "$FIXTURE_DIR/xerj"
+
+          tar -xzf "$LLAMA_ARCHIVE" -C "$FIXTURE_DIR/llama"
+          mapfile -t llama_servers < <(find "$FIXTURE_DIR/llama" -type f -name llama-server -perm -u+x)
+          test "${#llama_servers[@]}" -eq 1
+          LLAMA_SERVER="${llama_servers[0]}"
+          test -x "$LLAMA_SERVER"
+
+          mapfile -t library_dirs < <(find "$FIXTURE_DIR/llama" -type f \( -name '*.so' -o -name '*.so.*' \) -printf '%h\n' | sort -u)
+          LD_LIBRARY_PATH="$(dirname "$LLAMA_SERVER")"
+          for dir in "${library_dirs[@]}"; do
+            LD_LIBRARY_PATH="$LD_LIBRARY_PATH:$dir"
+          done
+          export LD_LIBRARY_PATH
+          ldd "$LLAMA_SERVER" | tee "$FIXTURE_DIR/llama-ldd.txt"
+          if grep -q 'not found' "$FIXTURE_DIR/llama-ldd.txt"; then
+            echo 'FAIL: llama-server has unresolved shared libraries' >&2
+            exit 1
+          fi
+          "$FIXTURE_DIR/xerj" --version | tee "$FIXTURE_DIR/xerj-version.txt"
+          "$LLAMA_SERVER" --version | tee "$FIXTURE_DIR/llama-version.txt"
+
+          {
+            cat "$RUNNER_TEMP/source-identity.txt"
+            printf 'xerj_archive_sha256=%s\n' "$(sha256sum "$XERJ_ARCHIVE" | cut -d ' ' -f 1)"
+            printf 'llama_archive_sha256=%s\n' "$(sha256sum "$LLAMA_ARCHIVE" | cut -d ' ' -f 1)"
+            printf 'qwen_gguf_sha256=%s\n' "$(sha256sum "$MODEL" | cut -d ' ' -f 1)"
+            printf 'qwen_revision=%s\n' '9217f5db79a29953eb74d5343926648285ec7e67'
+            printf 'llama_server=%s\n' "$LLAMA_SERVER"
+          } | tee "$FIXTURE_DIR/provenance.txt"
+
+          {
+            echo "xerj=$FIXTURE_DIR/xerj"
+            echo "llama_server=$LLAMA_SERVER"
+            echo "model=$MODEL"
+            echo "ld_library_path=$LD_LIBRARY_PATH"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Run real Search to Chat to archive inference regression
+        env:
+          FIXTURE_DIR: ${{ runner.temp }}/mygo-real-model
+          XERJ: ${{ steps.fixtures.outputs.xerj }}
+          LLAMA_SERVER: ${{ steps.fixtures.outputs.llama_server }}
+          QWEN_GGUF: ${{ steps.fixtures.outputs.model }}
+          LD_LIBRARY_PATH: ${{ steps.fixtures.outputs.ld_library_path }}
+        run: |
+          set -euo pipefail
+          bash apps/workspace/smoke-search-model-linux.sh "$XERJ" "$LLAMA_SERVER" "$QWEN_GGUF" 2>&1 | tee "$FIXTURE_DIR/acceptance.log"
+
+      - name: Upload non-secret acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: workspace-real-model-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/source-identity.txt
+            ${{ runner.temp }}/mygo-real-model/provenance.txt
+            ${{ runner.temp }}/mygo-real-model/xerj-version.txt
+            ${{ runner.temp }}/mygo-real-model/llama-version.txt
+            ${{ runner.temp }}/mygo-real-model/llama-ldd.txt
+            ${{ runner.temp }}/mygo-real-model/acceptance.log
+          if-no-files-found: warn
+          retention-days: 7
