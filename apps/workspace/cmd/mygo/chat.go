@@ -12,7 +12,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// chatViewSession owns UI drafts; only model.ChatSession crosses threads.
+// chatViewSession owns UI drafts; ChatSession and ConnectionTestSession own their background work.
 // Connection details are archived only explicitly; credentials and drafts never are.
 type chatViewSession struct {
 	sessionID         string
@@ -28,6 +28,7 @@ type chatViewSession struct {
 	searchExcerpt     *chatSearchExcerpt
 	searchExcerptOpen bool
 	providerPicker    providerPicker
+	connectionTest    model.ConnectionTestSession
 }
 
 func (s *shell) chatSession() *chatViewSession {
@@ -39,6 +40,10 @@ func (s *shell) chatSession() *chatViewSession {
 }
 
 func (s *shell) sendChat(ch *chatViewSession) {
+	if ch.connectionTest.Active() {
+		s.status = "Wait for the model inference test to finish or cancel it"
+		return
+	}
 	if ch.confirmConnection {
 		s.status = "Confirm the restored model before sending"
 		return
@@ -74,6 +79,33 @@ func (s *shell) sendChat(ch *chatViewSession) {
 	s.status = ""
 }
 
+
+// renderModelInferenceTest exposes a separate, explicit readiness check. It
+// sends a fixed non-sensitive prompt and never adds the result to chat history.
+func (s *shell) renderModelInferenceTest(c *ui.Context, ch *chatViewSession) {
+	result := ch.connectionTest.Snapshot()
+	ui.Text(c, "Test sends one separate short prompt; it does not enter chat history and may consume provider quota or incur charges.").FontSize(fontSmall)
+	if ch.connectionTest.Active() {
+		ui.Text(c, result.Message).FontSize(fontSmall)
+		ui.Button(c, "Cancel model inference test").OnClick(func() { ch.connectionTest.Cancel() })
+		return
+	}
+	ui.Button(c, "Test model inference").
+		Disabled(strings.TrimSpace(ch.endpoint) == "" || strings.TrimSpace(ch.modelName) == "").
+		OnClick(func() {
+			endpoint, modelName, key := ch.endpoint, ch.modelName, ch.apiKey
+			ch.apiKey = ""
+			if err := ch.connectionTest.Start(context.Background(), endpoint, modelName, key); err != nil {
+				s.status = "Could not start model inference test: " + err.Error()
+				return
+			}
+			s.status = ""
+		})
+	if result.Message != "" {
+		ui.Text(c, result.Message).FontSize(fontSmall)
+	}
+}
+
 func (s *shell) clearChat(ch *chatViewSession) {
 	if err := ch.chat.Clear(); err != nil {
 		s.status = err.Error()
@@ -87,6 +119,10 @@ func (s *shell) clearChat(ch *chatViewSession) {
 }
 
 func (s *shell) renderChat(c *ui.Context, snapshot core.WorkspaceSnapshot, paneID string, ch *chatViewSession) {
+	ch.connectionTest.Poll(ch.endpoint, ch.modelName)
+	if ch.connectionTest.Active() {
+		c.After(100 * time.Millisecond)
+	}
 	if core.SessionOwner(snapshot, chatIdentity(ch)) != paneID {
 		ui.Text(c, "Chat is displayed in another pane.")
 		ui.Button(c, "Show chat here").OnClick(func() { s.apply(s.workspace.Focus(paneID)) })
@@ -115,13 +151,14 @@ func (s *shell) renderChat(c *ui.Context, snapshot core.WorkspaceSnapshot, paneI
 			ui.Button(c, "Confirm restored model").OnClick(func() { ch.confirmConnection = false; s.status = "" })
 		}
 		ui.TextArea(c.Key("chat-message"), &ch.draft).Label("Message").Placeholder("Write a message…").Height(64).MinHeight(48).MaxLength(8192)
-		ui.TextInput(c.Key("chat-credential"), &ch.apiKey).Password().MaxLength(8192).Label("API key (optional; cleared on send)")
+		ui.TextInput(c.Key("chat-credential"), &ch.apiKey).Password().MaxLength(8192).Label("API key (optional; cleared on send or test)")
+		s.renderModelInferenceTest(c, ch)
 		sendLabel := "Send message"
 		if ch.searchExcerpt != nil {
 			sendLabel = "Send message with excerpt"
 		}
 		ui.Row(c).Gap(spaceControl).Wrap().Children(func() {
-			ui.Button(c, sendLabel).Disabled(ch.confirmConnection || strings.TrimSpace(ch.draft) == "").OnClick(func() { s.sendChat(ch) })
+			ui.Button(c, sendLabel).Disabled(ch.confirmConnection || ch.connectionTest.Active() || strings.TrimSpace(ch.draft) == "").OnClick(func() { s.sendChat(ch) })
 			ui.Button(c, "Clear conversation").Disabled(len(state.Turns) == 0).OnClick(func() { s.clearChat(ch) })
 		})
 		ui.Row(c).Gap(spaceControl).Wrap().Children(func() {
