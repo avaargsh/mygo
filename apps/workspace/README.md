@@ -169,6 +169,10 @@ an unrelated ref, and rejects a mismatched commit SHA:
 `apps/workspace/test-verify-real-model-candidate.sh`. Both the candidate-guard
 and safe-log regression scripts run in the regular Linux Distribution job,
 including pull-request validation, before any real-model assets are downloaded.
+A standard-library-only wiring regression,
+`apps/workspace/test-real-model-workflow-wiring.py`, checks that the manual
+dispatch refs, diagnostics push trigger, Linux gate dependency, exact-SHA
+guard ordering, PR test steps and failure-evidence upload remain connected.
 
 The regression exercises Workspace widgets through `ui.NewTester`, checks
 real model discovery and explicit profile selection at the default window
