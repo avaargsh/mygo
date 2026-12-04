@@ -81,13 +81,18 @@ func TestFilesUIPaginatesLargeDirectory(t *testing.T) {
 
 func TestFilesUIResetsPaginationAfterSuccessfulDirectoryChange(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.Mkdir(filepath.Join(dir, "docs"), 0700); err != nil {
+	docs := filepath.Join(dir, "docs")
+	if err := os.Mkdir(docs, 0700); err != nil {
 		t.Fatal(err)
 	}
 	for i := 0; i < 105; i++ {
-		name := filepath.Join(dir, "docs", fmt.Sprintf("file-%03d.txt", i))
-		if err := os.WriteFile(name, nil, 0600); err != nil {
+		if err := os.WriteFile(filepath.Join(docs, fmt.Sprintf("file-%03d.txt", i)), nil, 0600); err != nil {
 			t.Fatal(err)
+		}
+		if i < 104 {
+			if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("root-%03d.txt", i)), nil, 0600); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 	_, f, tt := newFilesUITest(t, dir)
@@ -96,10 +101,57 @@ func TestFilesUIResetsPaginationAfterSuccessfulDirectoryChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if f.page != 0 {
-		t.Fatalf("directory change retained page %d", f.page)
+	if err := tt.Click("Next files page"); err != nil {
+		t.Fatal(err)
 	}
+	tt.Frame()
+	if f.page != 1 {
+		t.Fatalf("nested directory page = %d, want 1", f.page)
+	}
+	if err := tt.Click("Parent folder"); err != nil {
+		t.Fatal(err)
+	}
+	if f.page != 0 {
+		t.Fatalf("successful parent navigation retained page %d", f.page)
+	}
+	tt.Frame()
 	if _, ok := tt.Access("Files 1–100 of 105"); !ok {
-		t.Fatal("new directory did not start at its first page")
+		t.Fatal("parent directory did not return to its first page")
+	}
+}
+
+func TestFilesUIRefreshClampsPageAfterDirectoryShrinks(t *testing.T) {
+	dir := t.TempDir()
+	for i := 0; i < 205; i++ {
+		if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("file-%03d.txt", i)), nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s, _, tt := newFilesUITest(t, dir)
+	tt.Frame()
+	if err := tt.Click("Next files page"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.Click("Next files page"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+
+	for i := 100; i < 205; i++ {
+		if err := os.Remove(filepath.Join(dir, fmt.Sprintf("file-%03d.txt", i))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f := s.filesSession()
+	s.fileResult(f.browser.Refresh())
+	tt.Frame()
+	if f.page != 0 {
+		t.Fatalf("refresh left page out of range: %d", f.page)
+	}
+	if _, ok := tt.Access("Files 1–100 of 100"); !ok {
+		t.Fatal("refresh did not clamp to the remaining first page")
+	}
+	if next, ok := tt.Access("Next files page"); !ok || !next.Disabled {
+		t.Fatal("next-page control should be disabled after shrinking to one page")
 	}
 }
