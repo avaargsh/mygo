@@ -49,6 +49,16 @@ def main() -> None:
     )
     if DIAGNOSTICS_BRANCH not in push_branches:
         fail("diagnostics branch is not included in push triggers")
+    try:
+        pull_request_start = lines.index("  pull_request:")
+    except ValueError:
+        fail("pull_request trigger is missing")
+    pull_request_branches = next(
+        (line for line in lines[pull_request_start + 1:] if line.strip().startswith("branches:")),
+        "",
+    )
+    if DIAGNOSTICS_BRANCH not in pull_request_branches:
+        fail("diagnostics branch is not included as a stacked PR base")
 
     linux = job_block(lines, "linux-amd64")
     real = job_block(lines, "real-model-linux-amd64")
