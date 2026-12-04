@@ -63,6 +63,8 @@ jobs:
           printf 'commit=%s tree=%s\n' "$(git rev-parse HEAD)" "$(git rev-parse 'HEAD^{tree}')"
       - name: Test real-model candidate ref guard
         run: bash apps/workspace/test-verify-real-model-candidate.sh
+      - name: Test safe failure-log preservation
+        run: bash apps/workspace/test-preserve-smoke-service-logs.sh
       - uses: actions/setup-go@v6
         with:
           go-version: '1.27.4'
@@ -325,8 +327,6 @@ jobs:
           go mod download
           go mod verify
           test "$(go env GOVERSION)" = go1.27.4
-      - name: Test safe failure-log preservation
-        run: bash apps/workspace/test-preserve-smoke-service-logs.sh
       - name: Download and verify pinned real-model fixtures
         id: fixtures
         run: |
