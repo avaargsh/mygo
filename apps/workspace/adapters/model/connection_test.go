@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -27,9 +28,9 @@ func pollConnectionTest(t *testing.T, session *ConnectionTestSession, endpoint, 
 
 func TestConnectionTestSessionRequiresExplicitInferenceAndDoesNotRetainCredential(t *testing.T) {
 	const key = "connection-test-fixture-key"
-	var requests int
+	var requests atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		requests++
+		requests.Add(1)
 		if r.Method != http.MethodPost || r.URL.Path != "/v1/chat/completions" {
 			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
 		}
@@ -59,7 +60,7 @@ func TestConnectionTestSessionRequiresExplicitInferenceAndDoesNotRetainCredentia
 	if session.Snapshot().State != ConnectionTestIdle || session.Active() {
 		t.Fatal("zero value should be idle")
 	}
-	if requests != 0 {
+	if requests.Load() != 0 {
 		t.Fatal("connection test made a request without explicit Start")
 	}
 	if err := session.Start(context.Background(), endpoint, "local-model", key); err != nil {
@@ -72,8 +73,8 @@ func TestConnectionTestSessionRequiresExplicitInferenceAndDoesNotRetainCredentia
 	if got.State != ConnectionTestSucceeded || got.Message != "Model inference succeeded." {
 		t.Fatalf("unexpected success state: %+v", got)
 	}
-	if requests != 1 {
-		t.Fatalf("expected exactly one explicit inference request, got %d", requests)
+	if requests.Load() != 1 {
+		t.Fatalf("expected exactly one explicit inference request, got %d", requests.Load())
 	}
 	if strings.Contains(got.Message, key) {
 		t.Fatal("credential leaked into the result")
