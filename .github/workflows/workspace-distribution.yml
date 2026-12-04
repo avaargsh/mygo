@@ -2,9 +2,9 @@ name: Workspace Distribution
 
 on:
   push:
-    branches: [main, test/workspace-linux-notices, test/workspace-cloud-acceptance, test/workspace-installed-search, fix/workspace-model-endpoint-port]
+    branches: [main, test/workspace-linux-notices, test/workspace-cloud-acceptance, test/workspace-installed-search, fix/workspace-model-endpoint-port, ci/mygo-real-model-diagnostics-20261204]
   pull_request:
-    branches: [main]
+    branches: [main, fix/workspace-model-endpoint-port]
     paths:
       - '.github/workflows/workspace-distribution.yml'
       - 'cmd/mygo/installscript*.go'
@@ -12,6 +12,9 @@ on:
       - 'apps/workspace/core/**'
       - 'apps/workspace/adapters/model/**'
       - 'apps/workspace/smoke-search-model-linux.sh'
+      - 'apps/workspace/preserve-smoke-service-logs.sh'
+      - 'apps/workspace/test-preserve-smoke-service-logs.sh'
+      - 'apps/workspace/README.md'
       - 'plugins/xerj/**'
       - 'plugins/terminal/**'
       - 'apps/workspace/probe-installed-search-linux.py'
@@ -279,7 +282,7 @@ jobs:
           if-no-files-found: error
   real-model-linux-amd64:
     name: Real XERJ + llama.cpp + Qwen inference (manual)
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fix/workspace-model-endpoint-port'
+    if: (github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/fix/workspace-model-endpoint-port' || github.ref == 'refs/heads/ci/mygo-real-model-diagnostics-20261204')) || (github.event_name == 'push' && github.ref == 'refs/heads/ci/mygo-real-model-diagnostics-20261204')
     needs: linux-amd64
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -321,6 +324,8 @@ jobs:
           go mod download
           go mod verify
           test "$(go env GOVERSION)" = go1.27.4
+      - name: Test safe failure-log preservation
+        run: bash apps/workspace/test-preserve-smoke-service-logs.sh
       - name: Download and verify pinned real-model fixtures
         id: fixtures
         run: |
@@ -389,6 +394,8 @@ jobs:
           } > "$evidence/fixture-provenance.txt"
       - name: Run real Search to Chat to archive inference
         id: real_model
+        env:
+          MYGO_COMBINED_LOG_DIR: ${{ runner.temp }}/mygo-real-model-evidence/service-logs
         run: |
           set -euo pipefail
           work="$RUNNER_TEMP/mygo-real-model"
@@ -414,9 +421,10 @@ jobs:
             printf 'tree=%s\n' "$(git rev-parse 'HEAD^{tree}' 2>/dev/null || echo unavailable)"
             printf 'ref=%s\nevent=%s\nrun_id=%s\nrun_attempt=%s\n' \
               "$GITHUB_REF" "$GITHUB_EVENT_NAME" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
-            printf 'go=%s\nos=%s\narch=%s\ncpus=%s\n' \
-              "$(go version 2>/dev/null || echo unavailable)" "$(uname -s)" "$(uname -m)" "$(nproc)"
+            printf 'go=%s\nbun=%s\nos=%s\narch=%s\ncpus=%s\n' \
+              "$(go version 2>/dev/null || echo unavailable)" "$(bun --version 2>/dev/null || echo unavailable)" "$(uname -s)" "$(uname -m)" "$(nproc)"
             awk '/MemTotal/ { print "mem_total_kib=" $2 }' /proc/meminfo 2>/dev/null || true
+            df -h "$RUNNER_TEMP" | tail -n 1 | sed 's/^/runner_temp_disk=/'
             printf 'real_model_step_outcome=%s\n' '${{ steps.real_model.outcome }}'
             printf 'fixture_step_outcome=%s\n' '${{ steps.fixtures.outcome }}'
           } > "$evidence/run-provenance.txt"
