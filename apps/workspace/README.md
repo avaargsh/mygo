@@ -151,8 +151,9 @@ inference. It removes the temporary state and stops both services on exit.
 For failure diagnosis only, set `MYGO_COMBINED_LOG_DIR` to a directory outside
 the temporary fixture directory. On failure the script copies only
 `xerj.log` and `llama.log` there, with directory mode 0700 and file mode 0600;
-the generated API key, synthetic corpus, model weights and executable files
-are never copied. Without this opt-in variable, the temporary service logs are
+the generated API key is never copied and any occurrence in a service log is
+replaced with `[REDACTED]`; the synthetic corpus, model weights and executable
+files are never copied. Without this opt-in variable, the temporary service logs are
 removed as before. The allowlist and restrictive permissions are covered by
 `apps/workspace/test-preserve-smoke-service-logs.sh`.
 Never substitute a production model endpoint, real credentials or user data.
