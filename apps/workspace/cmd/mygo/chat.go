@@ -12,7 +12,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// chatViewSession owns UI drafts; only model.ChatSession crosses threads.
+// chatViewSession owns UI drafts; ChatSession and ConnectionTestSession own their background work.
 // Connection details are archived only explicitly; credentials and drafts never are.
 type chatViewSession struct {
 	sessionID         string
@@ -84,7 +84,7 @@ func (s *shell) sendChat(ch *chatViewSession) {
 // sends a fixed non-sensitive prompt and never adds the result to chat history.
 func (s *shell) renderModelInferenceTest(c *ui.Context, ch *chatViewSession) {
 	result := ch.connectionTest.Snapshot()
-	ui.Text(c, "Test sends a separate short prompt to the selected model; it does not add to chat history.").FontSize(fontSmall)
+	ui.Text(c, "Test sends one separate short prompt; it does not enter chat history and may consume provider quota or incur charges.").FontSize(fontSmall)
 	if ch.connectionTest.Active() {
 		ui.Text(c, result.Message).FontSize(fontSmall)
 		ui.Button(c, "Cancel model inference test").OnClick(func() { ch.connectionTest.Cancel() })
