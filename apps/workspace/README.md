@@ -101,17 +101,23 @@ For the deterministic adapter-level workflow, run from the repository root
 with its required Go toolchain:
 
 ```sh
-go test -race -count=1 ./apps/workspace/adapters/model -run '^TestWorkspaceProviderWorkflowmodel discovery, explicit profile persistence, workspace separation, SSE chat,
-archive restore and a follow-up request, and checks that fixture credentials
-are absent from persisted files. The connection-test session tests exercise
-explicit inference, cancellation, stale-binding invalidation and sanitized
-failure status. The UI test drives the explicit inference check through a
-loopback SSE fixture and verifies that it does not mutate chat history or
-persist the credential. These are protocol and UI-fixture tests, not a real
-provider deployment or native installer acceptance. Before release, repeat
-the flow against an actual supported model server, including a failed
-authentication attempt and explicit cancellation, and record the tested
-artifact identity.
+go test -race -count=1 ./apps/workspace/adapters/model -run '^TestWorkspaceProviderWorkflow$'
+go test -race -count=1 ./apps/workspace/adapters/model -run '^(TestConnectionTestSession|TestStreamWithMaxTokens)'
+go test -race -count=1 ./apps/workspace/cmd/mygo -run '^TestProviderPickerAtDefaultWindow$'
+```
+
+The first test uses a loopback protocol fixture and real temporary files,
+exercises model discovery, explicit profile persistence, workspace separation,
+SSE chat, archive restore and a follow-up request, and checks that fixture
+credentials are absent from persisted files. The connection-test session
+tests exercise explicit inference, cancellation, stale-binding invalidation,
+sanitized failure status and bounded output-token configuration. The UI test
+drives the explicit inference check through a loopback SSE fixture and verifies
+that it does not mutate chat history or persist the credential. These are
+protocol and UI-fixture tests, not a real provider deployment or native
+installer acceptance. Before release, repeat the flow against an actual
+supported model server, including a failed authentication attempt and explicit
+cancellation, and record the tested artifact identity.
 
 The Linux distribution gate also requires the installed provider smoke via
 `MYGO_VERIFY_INSTALLED_MODEL=1` and `smoke-install-linux.sh` (both archive and
