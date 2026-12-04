@@ -124,6 +124,11 @@ jobs:
             github.com/egoist/mygo/apps/workspace/core::TestFilePreviewCloseFailure/close \
             github.com/egoist/mygo/apps/workspace/core::TestFilePreviewCloseFailure/read-and-close \
             github.com/egoist/mygo/apps/workspace/core::TestFilePreviewCloseFailure/limit-and-close \
+            github.com/egoist/mygo/apps/workspace/core::TestFilesEnterCloseFailurePreservesParentSnapshotAndAllowsRetry \
+            github.com/egoist/mygo/apps/workspace/core::TestFilesUpCloseFailurePreservesChildSnapshotAndAllowsRetry \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestFilesUIParentFailurePreservesSnapshotAndCanRetry \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestFilesUIPreviewFailureIsVisibleAndDismissible \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestFilesHiddenCompletedGrantCanBeRevoked \
             github.com/egoist/mygo/apps/workspace/cmd/mygo::TestFilesViewRejectsStaleLinkAndRecovers \
             github.com/egoist/mygo/apps/workspace/cmd/mygo::TestFilesNavigationKeepsUIResponsiveAndDiscardsCanceledResult \
             github.com/egoist/mygo/apps/workspace/cmd/mygo::TestFilesHiddenPendingGrantCanBeRevoked \
