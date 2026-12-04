@@ -9,6 +9,7 @@ import (
 	"runtime"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/apps/workspace/adapters/model"
 	"github.com/egoist/mygo/apps/workspace/core"
 	"github.com/egoist/mygo/ui"
 )
@@ -32,6 +33,7 @@ type shell struct {
 	sidebar         shellPanel
 	chatRuns        []chatRunEntry
 	nextChatRunID   uint64
+	modelRequests   model.RequestBudget
 }
 
 func (s *shell) nextID(prefix string) string {
