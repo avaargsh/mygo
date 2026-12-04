@@ -118,6 +118,22 @@ func (s *ChatSession) Snapshot() ChatSnapshot {
 	return ChatSnapshot{Turns: append([]ChatTurn(nil), s.turns...), Active: s.active != nil, FailureHint: s.failureHint, Failure: s.failure}
 }
 
+// RetryDraft returns only the latest live failed turn's original user prompt.
+// It never dispatches a request, restores an excerpt or credential, or mutates
+// the conversation. The caller must review and explicitly send the new draft.
+func (s *ChatSession) RetryDraft() (string, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.active != nil || s.failure.Kind == FailureNone || len(s.turns) == 0 {
+		return "", false
+	}
+	turn := s.turns[len(s.turns)-1]
+	if turn.State != ChatFailed || strings.TrimSpace(turn.User) == "" {
+		return "", false
+	}
+	return turn.User, true
+}
+
 // Start adds one user turn and starts one worker. Only completed prior turns
 // are included in the outgoing request. Failed and canceled turns remain local.
 func (s *ChatSession) Start(parent context.Context, stream StreamFunc, key, prompt string, notify func()) (<-chan struct{}, error) {
