@@ -177,6 +177,19 @@ func TestConnectionTestSessionInvalidatesResultWhenBindingChanges(t *testing.T) 
 	}
 }
 
+func TestStreamWithMaxTokensRejectsOutOfRangeLimits(t *testing.T) {
+	client, err := NewClient("https://example.org/v1/chat/completions", "model")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	for _, limit := range []int{0, 257} {
+		if _, err := client.StreamWithMaxTokens(context.Background(), "", []Message{{Role: "user", Content: "hello"}}, limit, func(string) error { return nil }); err == nil {
+			t.Fatalf("accepted invalid max token limit %d", limit)
+		}
+	}
+}
+
 func TestConnectionTestSessionRejectsInvalidEndpointWithoutStarting(t *testing.T) {
 	var session ConnectionTestSession
 	if err := session.Start(context.Background(), "not-an-endpoint", "model", "secret"); err == nil {
