@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
 """Regression checks for the real-model job's GitHub Actions wiring.
 
-This intentionally uses only the Python standard library available on GitHub
-hosted Ubuntu runners. It complements, but does not replace, hosted execution.
+This uses only the Python standard library available on GitHub hosted Ubuntu
+runners. It complements, but does not replace, hosted execution.
 """
 from pathlib import Path
 import sys
 
 WORKFLOW = Path(__file__).resolve().parents[2] / ".github" / "workflows" / "workspace-distribution.yml"
-DIAGNOSTICS_REF = "refs/heads/ci/mygo-real-model-diagnostics-20261204"
-MODEL_REF = "refs/heads/fix/workspace-model-endpoint-port"
+DIAGNOSTICS_BRANCH = "ci/mygo-real-model-diagnostics-20261204"
+MODEL_BRANCH = "fix/workspace-model-endpoint-port"
+GITHUB_SHA_EXPRESSION = "EXPECTED_SHA: $" + "{{ github.sha }}"
 
 
 def fail(message: str) -> None:
@@ -35,11 +36,18 @@ def main() -> None:
     if not WORKFLOW.is_file():
         fail(f"workflow file not found: {WORKFLOW}")
     lines = WORKFLOW.read_text(encoding="utf-8").splitlines()
-    source = "\n".join(lines)
 
     if "  workflow_dispatch:" not in lines:
         fail("manual workflow dispatch trigger is missing")
-    if DIAGNOSTICS_REF not in next((line for line in lines if line.strip().startswith("branches:")), ""):
+    try:
+        push_start = lines.index("  push:")
+    except ValueError:
+        fail("push trigger is missing")
+    push_branches = next(
+        (line for line in lines[push_start + 1:] if line.strip().startswith("branches:")),
+        "",
+    )
+    if DIAGNOSTICS_BRANCH not in push_branches:
         fail("diagnostics branch is not included in push triggers")
 
     linux = job_block(lines, "linux-amd64")
@@ -52,9 +60,9 @@ def main() -> None:
         fail("real-model job has no explicit execution condition")
     if "github.event_name == 'workflow_dispatch'" not in condition:
         fail("real-model job is not manually dispatchable")
-    if MODEL_REF not in condition or DIAGNOSTICS_REF not in condition:
+    if f"refs/heads/{MODEL_BRANCH}" not in condition or f"refs/heads/{DIAGNOSTICS_BRANCH}" not in condition:
         fail("manual dispatch condition does not allow both exact candidate refs")
-    if "github.event_name == 'push'" not in condition or DIAGNOSTICS_REF not in condition:
+    if "github.event_name == 'push'" not in condition or f"refs/heads/{DIAGNOSTICS_BRANCH}" not in condition:
         fail("diagnostics branch push does not trigger the candidate workflow")
 
     if "    needs: linux-amd64" not in real:
@@ -65,7 +73,7 @@ def main() -> None:
         fail("exact candidate verification must precede model fixture downloads")
     if "bash apps/workspace/verify-real-model-candidate.sh" not in real_text:
         fail("real-model job does not execute the shared candidate guard")
-    if "EXPECTED_SHA: ${{ github.sha }}" not in real_text:
+    if GITHUB_SHA_EXPRESSION not in real_text:
         fail("real-model candidate guard is not bound to the event SHA")
 
     if "bash apps/workspace/test-verify-real-model-candidate.sh" not in linux_text:
@@ -83,8 +91,10 @@ def main() -> None:
         if f"      - '{path}'" not in lines:
             fail(f"PR path filter omits {path}")
 
-    if "          if: always()" not in real_text or "mygo-real-model-evidence/" not in real_text:
-        fail("real-model evidence artifact is not retained on failures")
+    if not any(line.strip() == "if: always()" for line in real):
+        fail("real-model evidence upload is not retained on failures")
+    if not any("mygo-real-model-evidence/" in line for line in real):
+        fail("real-model evidence artifact path is missing")
     print("PASS: real-model dispatch refs, push gate, dependency, exact-SHA guard, PR regressions and evidence wiring")
 
 
