@@ -61,7 +61,7 @@ func (s *ConnectionTestSession) Snapshot() ConnectionTestSnapshot {
 	}
 }
 
-// Start performs exactly one non-streaming inference request. It does not
+// Start performs exactly one streaming inference request using the same transport as Chat. It does not
 // modify chat history, persist the credential, retry, or follow redirects.
 func (s *ConnectionTestSession) Start(parent context.Context, endpoint, modelName, apiKey string) error {
 	if s.Active() {
@@ -83,7 +83,7 @@ func (s *ConnectionTestSession) Start(parent context.Context, endpoint, modelNam
 	s.endpoint, s.model = endpoint, modelName
 	s.state, s.message = ConnectionTestRunning, "Testing model inference..."
 	go func() {
-		completion, requestErr := client.Complete(ctx, apiKey, []Message{{Role: "user", Content: connectionTestPrompt}})
+		completion, requestErr := client.Stream(ctx, apiKey, []Message{{Role: "user", Content: connectionTestPrompt}}, func(string) error { return nil })
 		client.Close()
 		if requestErr == nil && !connectionTestHasUsableReply(completion.Text) {
 			requestErr = errors.New("model returned an empty inference response")
