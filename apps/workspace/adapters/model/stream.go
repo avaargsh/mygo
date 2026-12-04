@@ -23,10 +23,24 @@ func (e modelHTTPStatusError) Error() string { return fmt.Sprintf("model HTTP st
 // owns partial output on failure; a Completion is returned only after a
 // finish reason and [DONE]. Callbacks must return promptly. No tools execute.
 func (c *Client) Stream(ctx context.Context, apiKey string, messages []Message, onText func(string) error) (Completion, error) {
+	return c.stream(ctx, apiKey, messages, 0, onText)
+}
+
+// StreamWithMaxTokens bounds the requested completion length. The limit is
+// sent to OpenAI-compatible providers as max_tokens; it does not alter the
+// default unbounded-by-this-option behavior of normal Chat streams.
+func (c *Client) StreamWithMaxTokens(ctx context.Context, apiKey string, messages []Message, maxTokens int, onText func(string) error) (Completion, error) {
+	if maxTokens < 1 || maxTokens > 256 {
+		return Completion{}, errors.New("invalid model stream token limit")
+	}
+	return c.stream(ctx, apiKey, messages, maxTokens, onText)
+}
+
+func (c *Client) stream(ctx context.Context, apiKey string, messages []Message, maxTokens int, onText func(string) error) (Completion, error) {
 	if onText == nil {
 		return Completion{}, errors.New("stream callback required")
 	}
-	resp, err := c.request(ctx, apiKey, messages, true)
+	resp, err := c.request(ctx, apiKey, messages, true, maxTokens)
 	if err != nil {
 		return Completion{}, err
 	}
