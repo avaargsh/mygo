@@ -44,11 +44,13 @@ func TestConnectionTestSessionRequiresExplicitInferenceAndDoesNotRetainCredentia
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			t.Error(err)
 		}
-		if body.Model != "local-model" || body.Stream || len(body.Messages) != 1 ||
+		if body.Model != "local-model" || !body.Stream || len(body.Messages) != 1 ||
 			body.Messages[0].Role != "user" || body.Messages[0].Content != connectionTestPrompt {
 			t.Errorf("unexpected probe request: %+v", body)
 		}
-		fmt.Fprint(w, `{"choices":[{"message":{"role":"assistant","content":"OK"},"finish_reason":"stop"}]}`)
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "data: {\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"OK\"}}]}\\n\\n")
+		fmt.Fprint(w, "data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\\n\\ndata: [DONE]\\n\\n")
 	}))
 	defer server.Close()
 
