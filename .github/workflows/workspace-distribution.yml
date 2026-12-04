@@ -195,6 +195,9 @@ jobs:
             github.com/egoist/mygo/apps/workspace/adapters/model::TestRequestBudgetSharedAcrossChatAndProbe \
             github.com/egoist/mygo/apps/workspace/cmd/mygo::TestProviderPickerAtDefaultWindow \
             github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceChatUsesOnlySelectedSearchExcerpt \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestChatSplitPaneControlsAndTranscript \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestChatSplitPaneControlsAndTranscript/Split_right \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestChatSplitPaneControlsAndTranscript/Split_down \
             github.com/egoist/mygo/apps/workspace/cmd/mygo::TestChatRetryDraftRequiresExplicitSend \
             github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceRequestBudgetPreservesDeniedInputs \
             github.com/egoist/mygo/apps/workspace/cmd/mygo::TestRunHistoryShowsSanitizedFailureAfterClear

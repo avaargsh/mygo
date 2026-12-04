@@ -183,6 +183,18 @@ func (s *shell) renderChat(c *ui.Context, snapshot core.WorkspaceSnapshot, paneI
 		return
 	}
 	state := ch.chat.Snapshot()
+	// A split pane can be shorter than the connection and composer controls.
+	// Give the whole Chat view one vertical scroll viewport, not just the
+	// transcript: otherwise fixed controls exhaust the pane and leave the
+	// transcript (or even Send) clipped with no way to reach it.
+	ui.Scroll(c.Key("chat-content")).Label("Chat content").Grow(1).MinHeight(0).MinWidth(0).Children(func() {
+		ui.Column(c).Gap(spaceControl).MinWidth(0).Children(func() {
+			s.renderChatContent(c, ch, state)
+		})
+	})
+}
+
+func (s *shell) renderChatContent(c *ui.Context, ch *chatViewSession, state model.ChatSnapshot) {
 	ui.Text(c, "Model chat").Bold()
 	if ch.boundEndpoint == "" {
 		ui.TextInput(c.Key("chat-endpoint"), &ch.endpoint).Label("Chat completions endpoint").Placeholder("https://host/v1/chat/completions")
@@ -196,7 +208,7 @@ func (s *shell) renderChat(c *ui.Context, snapshot core.WorkspaceSnapshot, paneI
 		ui.Text(c, "Endpoint: "+ch.boundEndpoint)
 		ui.Text(c, "Model: "+ch.boundModel)
 	}
-	// Keep input and send controls ahead of the flexible transcript in a split pane.
+	// Keep input and send controls ahead of the transcript in scroll order.
 	if state.Active {
 		c.After(100 * time.Millisecond)
 		ui.Text(c, "Generation active")
@@ -235,30 +247,28 @@ func (s *shell) renderChat(c *ui.Context, snapshot core.WorkspaceSnapshot, paneI
 		})
 		s.renderChatSearchExcerpt(c, ch)
 	}
-	ui.Scroll(c).Grow(1).MinHeight(0).Children(func() {
-		ui.Text(c, "Send includes your prompt, completed chat history, and any attached excerpt. Chat archives are explicit local plaintext and exclude credentials and unsent drafts.").FontSize(fontSmall)
-		ui.Column(c).Gap(spaceSection).Children(func() {
-			for i, turn := range state.Turns {
-				ui.Column(c.Key("turn-" + strconv.Itoa(i))).Gap(4).Children(func() {
-					ui.Text(c, "You").Bold()
-					ui.Text(c, turn.User)
-					ui.Text(c, "Assistant · "+string(turn.State)).Bold()
-					if turn.Assistant != "" {
-						ui.Text(c, turn.Assistant)
-					}
-					if turn.FinishReason != "" {
-						ui.Text(c, "Finish: "+turn.FinishReason).FontSize(fontSmall)
-					}
-					if i == len(state.Turns)-1 && state.FailureHint != "" {
-						ui.Text(c, state.FailureHint).FontSize(fontSmall)
-					}
-					if turn.State == model.ChatFailed || turn.State == model.ChatCanceled {
-						ui.Text(c, "Incomplete reply; this turn is excluded from future requests.").FontSize(fontSmall)
-					}
-					ui.Divider(c)
-				})
-			}
-		})
+	ui.Text(c, "Send includes your prompt, completed chat history, and any attached excerpt. Chat archives are explicit local plaintext and exclude credentials and unsent drafts.").FontSize(fontSmall)
+	ui.Column(c).Gap(spaceSection).Children(func() {
+		for i, turn := range state.Turns {
+			ui.Column(c.Key("turn-" + strconv.Itoa(i))).Gap(4).Children(func() {
+				ui.Text(c, "You").Bold()
+				ui.Text(c, turn.User)
+				ui.Text(c, "Assistant · "+string(turn.State)).Bold()
+				if turn.Assistant != "" {
+					ui.Text(c, turn.Assistant)
+				}
+				if turn.FinishReason != "" {
+					ui.Text(c, "Finish: "+turn.FinishReason).FontSize(fontSmall)
+				}
+				if i == len(state.Turns)-1 && state.FailureHint != "" {
+					ui.Text(c, state.FailureHint).FontSize(fontSmall)
+				}
+				if turn.State == model.ChatFailed || turn.State == model.ChatCanceled {
+					ui.Text(c, "Incomplete reply; this turn is excluded from future requests.").FontSize(fontSmall)
+				}
+				ui.Divider(c)
+			})
+		}
 	})
 }
 
