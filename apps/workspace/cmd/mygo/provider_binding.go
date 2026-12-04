@@ -25,6 +25,8 @@ func selectChatProvider(ch *chatViewSession, store model.WorkspaceProviderStore,
 	if !ok || p != displayed {
 		return errors.New("provider changed; reopen the model picker")
 	}
+	ch.connectionTest.Invalidate()
 	ch.endpoint, ch.modelName, ch.apiKey = p.Endpoint, p.Model, ""
+	ch.credentialBinding.Observe(ch.endpoint, ch.modelName, &ch.apiKey)
 	return nil
 }
