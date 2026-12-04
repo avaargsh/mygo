@@ -42,6 +42,7 @@ type ConnectionTestSnapshot struct {
 // binding. Credentials are captured only by the in-flight request goroutine.
 type ConnectionTestSession struct {
 	pending   *connectionTestJob
+	chatRun   *ChatRun
 	endpoint  string
 	model     string
 	state     ConnectionTestState
@@ -101,6 +102,7 @@ func (s *ConnectionTestSession) Start(parent context.Context, endpoint, modelNam
 	ctx, cancel := context.WithCancel(parent)
 	job := &connectionTestJob{cancel: cancel, done: make(chan connectionTestOutcome, 1)}
 	s.pending = job
+	s.chatRun = nil // A new explicit probe supersedes previous chat observations.
 	s.endpoint, s.model = endpoint, modelName
 	s.state, s.message = ConnectionTestRunning, "Testing model inference..."
 	s.checkedAt, s.duration = time.Time{}, 0
@@ -127,6 +129,7 @@ func (s *ConnectionTestSession) Poll(endpoint, modelName string) {
 	if s.endpoint != "" && (endpoint != s.endpoint || modelName != s.model) {
 		s.Invalidate()
 	}
+	s.pollChatRun()
 	if s.pending == nil {
 		return
 	}
@@ -150,9 +153,38 @@ func (s *ConnectionTestSession) Poll(endpoint, modelName string) {
 	}
 }
 
+// TrackChatRun attaches an accepted chat generation to existing successful
+// probe evidence for the exact binding. The UI calls this after StartRun;
+// Poll consumes the outcome on the UI thread, including in hidden chats.
+// A normal completion or cancellation is not new probe evidence.
+func (s *ConnectionTestSession) TrackChatRun(run *ChatRun, endpoint, modelName string) {
+	s.pollChatRun()
+	if run != nil && s.state == ConnectionTestSucceeded && s.pending == nil &&
+		s.endpoint == endpoint && s.model == modelName {
+		s.chatRun = run
+		s.pollChatRun()
+	}
+}
+
+func (s *ConnectionTestSession) pollChatRun() {
+	if s.chatRun == nil {
+		return
+	}
+	switch s.chatRun.State() {
+	case ChatRunning, ChatStopping:
+		return
+	case ChatFailed:
+		if s.state == ConnectionTestSucceeded {
+			s.state, s.message = ConnectionTestStale, "Chat failed after the last successful model test; test again if needed."
+		}
+	}
+	s.chatRun = nil
+}
+
 // Invalidate forgets the last readiness result even when a new profile uses
 // the same endpoint and model. An in-flight worker must still be drained.
 func (s *ConnectionTestSession) Invalidate() {
+	s.chatRun = nil
 	s.endpoint, s.model = "", ""
 	s.state, s.message = ConnectionTestIdle, ""
 	s.checkedAt, s.duration = time.Time{}, 0
