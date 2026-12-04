@@ -29,6 +29,7 @@ type chatViewSession struct {
 	searchExcerptOpen bool
 	providerPicker    providerPicker
 	connectionTest    model.ConnectionTestSession
+	credentialBinding model.CredentialBinding
 }
 
 func (s *shell) chatSession() *chatViewSession {
@@ -39,7 +40,18 @@ func (s *shell) chatSession() *chatViewSession {
 	return nil
 }
 
+func (s *shell) syncChatCredential(ch *chatViewSession) bool {
+	if ch.credentialBinding.Observe(ch.endpoint, ch.modelName, &ch.apiKey) {
+		s.status = "Model connection changed; re-enter its API key if required"
+		return true
+	}
+	return false
+}
+
 func (s *shell) sendChat(ch *chatViewSession) {
+	if s.syncChatCredential(ch) {
+		return
+	}
 	if ch.connectionTest.Active() {
 		s.status = "Wait for the model inference test to finish or cancel it"
 		return
@@ -91,8 +103,11 @@ func (s *shell) renderModelInferenceTest(c *ui.Context, ch *chatViewSession) {
 		return
 	}
 	ui.Button(c, "Test model inference").
-		Disabled(strings.TrimSpace(ch.endpoint) == "" || strings.TrimSpace(ch.modelName) == "").
+		Disabled(ch.confirmConnection || strings.TrimSpace(ch.endpoint) == "" || strings.TrimSpace(ch.modelName) == "").
 		OnClick(func() {
+			if s.syncChatCredential(ch) || ch.confirmConnection || ch.chat.Snapshot().Active {
+				return
+			}
 			endpoint, modelName, key := ch.endpoint, ch.modelName, ch.apiKey
 			ch.apiKey = ""
 			if err := ch.connectionTest.Start(context.Background(), endpoint, modelName, key); err != nil {
@@ -112,6 +127,7 @@ func (s *shell) clearChat(ch *chatViewSession) {
 		return
 	}
 	ch.boundEndpoint, ch.boundModel, ch.apiKey = "", "", ""
+	ch.connectionTest.Invalidate()
 	ch.draft = ""
 	ch.searchExcerpt, ch.searchExcerptOpen = nil, false
 	ch.archiveConfirm, ch.confirmConnection = false, false
@@ -119,6 +135,7 @@ func (s *shell) clearChat(ch *chatViewSession) {
 }
 
 func (s *shell) renderChat(c *ui.Context, snapshot core.WorkspaceSnapshot, paneID string, ch *chatViewSession) {
+	s.syncChatCredential(ch)
 	ch.connectionTest.Poll(ch.endpoint, ch.modelName)
 	if ch.connectionTest.Active() {
 		c.After(100 * time.Millisecond)
@@ -133,6 +150,8 @@ func (s *shell) renderChat(c *ui.Context, snapshot core.WorkspaceSnapshot, paneI
 	if ch.boundEndpoint == "" {
 		ui.TextInput(c.Key("chat-endpoint"), &ch.endpoint).Label("Chat completions endpoint").Placeholder("https://host/v1/chat/completions")
 		ui.TextInput(c.Key("chat-model"), &ch.modelName).Label("Model name")
+		s.syncChatCredential(ch)
+		ch.connectionTest.Poll(ch.endpoint, ch.modelName)
 		if !state.Active && !ch.confirmConnection {
 			s.renderProviderPicker(c, ch)
 		}
@@ -210,7 +229,7 @@ func (s *shell) renderChatActivity(c *ui.Context, snapshot core.WorkspaceSnapsho
 
 func canLoadChatArchive(ch *chatViewSession) bool {
 	snapshot := ch.chat.Snapshot()
-	return !snapshot.Active && len(snapshot.Turns) == 0 && ch.draft == "" && ch.apiKey == "" && ch.searchExcerpt == nil
+	return !snapshot.Active && !ch.connectionTest.Active() && len(snapshot.Turns) == 0 && ch.draft == "" && ch.apiKey == "" && ch.searchExcerpt == nil
 }
 
 func (s *shell) saveChatArchive(ch *chatViewSession) {
@@ -237,7 +256,9 @@ func (s *shell) loadChatArchive(ch *chatViewSession) {
 		s.status = "Chat archive load failed: " + err.Error()
 		return
 	}
+	ch.connectionTest.Invalidate()
 	ch.endpoint, ch.modelName = endpoint, modelName
+	ch.credentialBinding.Observe(ch.endpoint, ch.modelName, &ch.apiKey)
 	ch.boundEndpoint, ch.boundModel = endpoint, modelName
 	ch.archiveConfirm, ch.confirmConnection = false, true
 	s.status = "Chat archive loaded; confirm the model connection before sending"
