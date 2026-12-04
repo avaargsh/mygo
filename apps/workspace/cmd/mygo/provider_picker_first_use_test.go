@@ -89,7 +89,18 @@ func TestProviderPickerAtDefaultWindow(t *testing.T) {
 	typeField("Profile ID", "local")
 	typeField("Display name", "Local synthetic")
 	typeField("Chat completions endpoint", srv.URL+"/v1/chat/completions")
-	typeField("Catalog API key (optional; cleared on discover)", key)
+	const malformedKey = "private fixture key"
+	const catalogLabel = "Catalog API key (optional; cleared on discover)"
+	typeField(catalogLabel, malformedKey)
+	click("Discover models")
+	if ch.providerPicker.discovery.Active() || ch.providerPicker.discoveryKey != malformedKey ||
+		!strings.Contains(ch.providerPicker.status, "invalid model credential") || strings.Contains(ch.providerPicker.status, malformedKey) || requests.Load() != 0 {
+		t.Fatal("invalid catalog credential was not rejected with its input intact")
+	}
+	click(catalogLabel)
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Type(key)
+	tt.Frame()
 	if requests.Load() != 0 {
 		t.Fatal("unexpected automatic network request")
 	}
@@ -160,6 +171,17 @@ func TestProviderPickerAtDefaultWindow(t *testing.T) {
 	}
 	if len(ch.chat.Snapshot().Turns) != 0 || ch.boundEndpoint != "" || ch.draft != unsentDraft {
 		t.Fatal("inference test changed the conversation, bound it, or lost the unsent draft")
+	}
+	typeField("API key (optional; cleared on send or test)", malformedKey)
+	click("Test model inference")
+	if ch.connectionTest.Active() || ch.connectionTest.Snapshot() != result || ch.apiKey != malformedKey ||
+		ch.draft != unsentDraft || !strings.Contains(s.status, "invalid model credential") || strings.Contains(s.status, malformedKey) || requests.Load() != 2 {
+		t.Fatal("invalid probe credential discarded draft, credential, or prior readiness")
+	}
+	click("Send message")
+	if ch.chat.Snapshot().Active || len(ch.chat.Snapshot().Turns) != 0 || ch.boundEndpoint != "" || ch.apiKey != malformedKey ||
+		ch.draft != unsentDraft || len(s.chatRuns) != 0 || !strings.Contains(s.status, "invalid model credential") || requests.Load() != 2 {
+		t.Fatal("invalid Chat credential consumed input or recorded a run")
 	}
 	if control, ok := tt.Access("Clear conversation"); !ok || !control.Disabled {
 		t.Fatal("inference test enabled Clear conversation without a Chat turn")

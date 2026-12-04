@@ -66,12 +66,21 @@ func NewClient(endpoint, model string) (*Client, error) {
 // Close releases idle HTTP connections. Active calls belong to their context.
 func (c *Client) Close() { c.http.CloseIdleConnections() }
 
+// Validate before admitting a session worker as well as at the transport
+// boundary. The optional empty key is legal; invalid keys are never echoed.
+func validateCredential(apiKey string) error {
+	if len(apiKey) > 8192 || strings.ContainsFunc(apiKey, func(r rune) bool { return r < 33 || r > 126 }) {
+		return providerFailureError{FailureRequest, "invalid model credential; use printable ASCII without spaces (maximum 8192 bytes)"}
+	}
+	return nil
+}
+
 func (c *Client) request(ctx context.Context, apiKey string, messages []Message, stream bool, maxTokens int) (*http.Response, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if strings.ContainsFunc(apiKey, func(r rune) bool { return r < 33 || r > 126 }) || len(apiKey) > 8192 {
-		return nil, providerFailureError{FailureRequest, "invalid model credential"}
+	if err := validateCredential(apiKey); err != nil {
+		return nil, err
 	}
 	if len(messages) == 0 || len(messages) > 256 {
 		return nil, providerFailureError{FailureRequest, "invalid message count"}

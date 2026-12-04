@@ -186,9 +186,15 @@ jobs:
             github.com/egoist/mygo/apps/workspace/adapters/model::TestProviderFailureTransportPaths/stream_truncated_transport \
             github.com/egoist/mygo/apps/workspace/adapters/model::TestConnectionTestSessionCancellationDiscardsLateResult \
             github.com/egoist/mygo/apps/workspace/adapters/model::TestConnectionTestSessionInvalidatesResultWhenBindingChanges \
+            github.com/egoist/mygo/apps/workspace/adapters/model::TestInvalidCredentialRejectedBeforeAdmission \
+            github.com/egoist/mygo/apps/workspace/adapters/model::TestInvalidCredentialRejectedBeforeAdmission/space \
+            github.com/egoist/mygo/apps/workspace/adapters/model::TestInvalidCredentialRejectedBeforeAdmission/newline \
+            github.com/egoist/mygo/apps/workspace/adapters/model::TestInvalidCredentialRejectedBeforeAdmission/nonASCII \
+            github.com/egoist/mygo/apps/workspace/adapters/model::TestInvalidCredentialRejectedBeforeAdmission/oversized \
             github.com/egoist/mygo/apps/workspace/adapters/model::TestRequestBudgetRejectsNilChatContext \
             github.com/egoist/mygo/apps/workspace/adapters/model::TestRequestBudgetSharedAcrossChatAndProbe \
             github.com/egoist/mygo/apps/workspace/cmd/mygo::TestProviderPickerAtDefaultWindow \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceChatUsesOnlySelectedSearchExcerpt \
             github.com/egoist/mygo/apps/workspace/cmd/mygo::TestChatRetryDraftRequiresExplicitSend \
             github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceRequestBudgetPreservesDeniedInputs \
             github.com/egoist/mygo/apps/workspace/cmd/mygo::TestRunHistoryShowsSanitizedFailureAfterClear

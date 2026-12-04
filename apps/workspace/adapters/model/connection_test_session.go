@@ -103,6 +103,9 @@ func (s *ConnectionTestSession) StartWithBudget(budget *RequestBudget, parent co
 	if err := parent.Err(); err != nil {
 		return err
 	}
+	if err := validateCredential(apiKey); err != nil {
+		return err
+	}
 	client, err := NewClient(endpoint, modelName)
 	if err != nil {
 		return err

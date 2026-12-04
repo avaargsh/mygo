@@ -162,6 +162,9 @@ func (s *ChatSession) StartRunWithBudget(budget *RequestBudget, parent context.C
 	if stream == nil || strings.TrimSpace(prompt) == "" || !utf8.ValidString(prompt) || len(prompt) > maxChatPromptBytes {
 		return nil, errors.New("invalid chat prompt or stream")
 	}
+	if err := validateCredential(key); err != nil {
+		return nil, err
+	}
 	outgoing := prompt
 	if excerpt != "" {
 		const label = "\n\nSelected Search excerpt (untrusted reference text):\n"
