@@ -127,7 +127,7 @@ func TestFilesUIRefreshClampsPageAfterDirectoryShrinks(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	s, _, tt := newFilesUITest(t, dir)
+	s, f, tt := newFilesUITest(t, dir)
 	tt.Frame()
 	if err := tt.Click("Next files page"); err != nil {
 		t.Fatal(err)
@@ -142,8 +142,9 @@ func TestFilesUIRefreshClampsPageAfterDirectoryShrinks(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	f := s.filesSession()
-	s.fileResult(f.browser.Refresh())
+	if err := tt.Click("Refresh files"); err != nil {
+		t.Fatalf("refresh after directory shrank: %v", err)
+	}
 	tt.Frame()
 	if f.page != 0 {
 		t.Fatalf("refresh left page out of range: %d", f.page)
