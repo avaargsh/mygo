@@ -21,7 +21,7 @@ func validTheme(mode string) bool { return mode == "system" || mode == "light" |
 
 // LoadState validates the entire saved state before exposing a workspace.
 func LoadState(path string) (*Workspace, string, error) {
-	f, err := os.Open(path)
+	f, err := openWorkspaceFile(path)
 	if err != nil {
 		return nil, "", err
 	}
@@ -73,7 +73,47 @@ func SaveState(path string, w *Workspace, theme string) error {
 	return writeWorkspaceFile(path, data)
 }
 
+// workspaceFileInfo rejects links and special files before a private workspace
+// record can be opened or replaced. A dangling link is not missing state.
+func workspaceFileInfo(path string) (os.FileInfo, error) {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, errors.New("workspace file is not a regular file")
+	}
+	return info, nil
+}
+
+func openWorkspaceFile(path string) (*os.File, error) {
+	info, err := workspaceFileInfo(path)
+	if err != nil {
+		return nil, err
+	}
+	f, err := os.Open(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, errors.New("workspace file disappeared during open")
+	}
+	if err != nil {
+		return nil, err
+	}
+	opened, err := f.Stat()
+	if err != nil {
+		f.Close()
+		return nil, err
+	}
+	if !opened.Mode().IsRegular() || !os.SameFile(info, opened) {
+		f.Close()
+		return nil, errors.New("workspace file changed during open")
+	}
+	return f, nil
+}
+
 func writeWorkspaceFile(path string, data []byte) error {
+	if _, err := workspaceFileInfo(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
 	f, err := os.CreateTemp(filepath.Dir(path), ".workspace-*")
 	if err != nil {
 		return err

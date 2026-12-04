@@ -21,6 +21,9 @@ const activityWidth = 76
 const sidebarWidth = 160
 
 func (s *shell) view(c *ui.Context) {
+	if f := s.filesSession(); f != nil {
+		f.collect()
+	}
 	snapshot := s.workspace.Snapshot()
 	ui.Themed(c, workspaceTheme(c)).Fill().Padding(spaceControl).Gap(spaceControl).Children(func() {
 		ui.Row(c.Key("workspace-header")).Gap(spaceControl).Wrap().Children(func() {
@@ -41,7 +44,9 @@ func (s *shell) view(c *ui.Context) {
 		if s.paletteOpen {
 			s.renderCommandPalette(c)
 		}
-		ui.Row(c.Key("workspace-body")).Grow(1).MinHeight(0).MinWidth(0).Gap(spaceControl).Children(func() {
+		// Row defaults to cross-axis centering; the workspace panels must
+		// occupy the body height, including when their content is initially empty.
+		ui.Row(c.Key("workspace-body")).AlignItems(ui.Stretch).Grow(1).MinHeight(0).MinWidth(0).Gap(spaceControl).Children(func() {
 			s.renderActivityBar(c)
 			switch s.sidebar {
 			case panelExplorer:
@@ -142,7 +147,13 @@ func (s *shell) renderSessionManager(c *ui.Context, snapshot core.WorkspaceSnaps
 						ui.Text(c, "Hidden terminal stopping…").FontSize(fontSmall)
 					}
 				}
-				if f := s.filesSession(); f != nil && f.browser != nil && core.SessionOwner(snapshot, "files") == "" {
+				if f := s.searchSession(); f != nil && core.SessionOwner(snapshot, "search") == "" {
+					f.collect()
+					if f.pending != nil {
+						ui.Button(c.Key("cancel-hidden-search"), "Cancel hidden search").OnClick(f.stop)
+					}
+				}
+				if f := s.filesSession(); f != nil && (f.browser != nil || f.pending != nil) && core.SessionOwner(snapshot, "files") == "" {
 					ui.Button(c.Key("revoke-hidden-files"), "Revoke hidden folder access").OnClick(func() { s.fileResult(f.close()) })
 				}
 				if n := s.note(); n != nil && n.Dirty() {
@@ -179,9 +190,9 @@ func (s *shell) renderStatusBar(c *ui.Context, snapshot core.WorkspaceSnapshot) 
 	}
 	ui.Row(c.Key("status-bar")).Role(ui.RoleStatus).Label("Status bar").Gap(spaceControl).Padding(4).
 		Background(c.Theme().Surface).Radius(radiusPane).Children(func() {
-			ui.Text(c, message).FontSize(fontSmall).TextColor(c.Theme().TextMuted)
-			if s.status != "" {
-				ui.Text(c, s.status).FontSize(fontSmall)
-			}
-		})
+		ui.Text(c, message).FontSize(fontSmall).TextColor(c.Theme().TextMuted)
+		if s.status != "" {
+			ui.Text(c, s.status).FontSize(fontSmall)
+		}
+	})
 }

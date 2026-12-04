@@ -1,54 +1,24 @@
 package main
 
 import (
-	"os"
-	"unicode/utf8"
+	"fmt"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/apps/workspace/core"
 	"github.com/egoist/mygo/ui"
 )
 
-// filesSession retains an explicitly selected root only in memory.
-type filesSession struct {
-	root        *os.Root
-	browser     *core.FileBrowser
-	label       string
-	previewName string
-	preview     string
-	previewErr  string
-}
-
-func (f *filesSession) close() error {
-	if f.root != nil {
-		if err := f.root.Close(); err != nil {
-			return err
-		}
+func (s *shell) filesWake() func() {
+	if s.window != nil {
+		return s.window.Invalidate
 	}
-	f.root, f.browser, f.label = nil, nil, ""
-	f.previewName, f.preview, f.previewErr = "", "", ""
 	return nil
 }
 
-func (s *shell) previewFile(f *filesSession, name string) {
-	f.previewName, f.preview, f.previewErr = name, "", ""
-	if f.browser == nil {
-		f.previewErr = "folder access has been revoked"
-		return
-	}
-	data, err := f.browser.ReadFile(name, 256<<10)
-	if err != nil {
-		f.previewErr = err.Error()
-		return
-	}
-	if !utf8.Valid(data) {
-		f.previewErr = "preview supports UTF-8 text files only"
-		return
-	}
-	f.preview = string(data)
-}
-
 func (s *shell) selectFilesRoot(f *filesSession) {
+	if f.busy() {
+		return
+	}
 	if s.window == nil {
 		s.status = "desktop window not ready"
 		return
@@ -63,24 +33,7 @@ func (s *shell) selectFilesRoot(f *filesSession) {
 	if len(paths) == 0 {
 		return
 	}
-	root, err := os.OpenRoot(paths[0])
-	if err != nil {
-		s.status = "Directory open failed: " + err.Error()
-		return
-	}
-	browser, err := core.NewFileBrowser(root.FS())
-	if err != nil {
-		root.Close()
-		s.status = "Directory listing failed: " + err.Error()
-		return
-	}
-	if err := f.close(); err != nil {
-		root.Close()
-		s.status = "Previous folder access could not be revoked: " + err.Error()
-		return
-	}
-	f.root, f.browser, f.label = root, browser, paths[0]
-	s.fileResult(nil)
+	f.choose(paths[0], s.filesWake())
 }
 
 func (s *shell) fileResult(err error) {
@@ -91,6 +44,9 @@ func (s *shell) fileResult(err error) {
 }
 
 func (s *shell) filesSession() *filesSession {
+	if s.content == nil {
+		return nil
+	}
 	if v := s.content.Session("files"); v != nil {
 		f, _ := v.Value.(*filesSession)
 		return f
@@ -100,21 +56,35 @@ func (s *shell) filesSession() *filesSession {
 
 func (s *shell) renderFiles(c *ui.Context, f *filesSession) {
 	ui.Row(c).Gap(spaceControl).Wrap().Children(func() {
-		ui.Button(c, "Choose folder").OnClick(func() { s.selectFilesRoot(f) })
-		ui.Button(c, "Revoke folder access").Disabled(f.browser == nil).OnClick(func() { s.fileResult(f.close()) })
+		ui.Button(c, "Choose folder").Disabled(f.busy()).OnClick(func() { s.selectFilesRoot(f) })
+		ui.Button(c, "Revoke folder access").Disabled(f.browser == nil && f.pending == nil).OnClick(func() { s.fileResult(f.close()) })
 	})
+	if f.err != "" {
+		ui.Text(c, f.err)
+	}
+	if f.browser != nil {
+		ui.Text(c, f.label)
+		ui.Text(c, f.browser.Path())
+	}
+	if f.pending != nil {
+		ui.Text(c, f.pending.label)
+		ui.Button(c, "Cancel file operation").OnClick(f.cancelOperation)
+		return
+	}
+	if f.draining != nil {
+		ui.Text(c, "Canceled; waiting for filesystem operation to finish…")
+		return
+	}
 	if f.browser == nil {
 		ui.Text(c, "Choose a folder to browse. No folder is accessed automatically.")
 		return
 	}
 	b := f.browser
-	ui.Text(c, f.label)
-	ui.Text(c, b.Path())
 	if f.previewName != "" {
 		ui.Row(c).Gap(spaceControl).Children(func() {
 			ui.Text(c, "Preview: "+f.previewName)
 			ui.Button(c, "Back to files").OnClick(func() {
-				f.previewName, f.preview, f.previewErr = "", "", ""
+				f.clearPreview()
 			})
 		})
 		if f.previewErr != "" {
@@ -125,17 +95,36 @@ func (s *shell) renderFiles(c *ui.Context, f *filesSession) {
 		return
 	}
 	ui.Row(c).Gap(spaceControl).Children(func() {
-		ui.Button(c, "Parent folder").Disabled(b.Path() == ".").OnClick(func() { s.fileResult(b.Up()) })
-		ui.Button(c, "Refresh files").OnClick(func() { s.fileResult(b.Refresh()) })
+		ui.Button(c, "Parent folder").Disabled(b.Path() == ".").OnClick(func() { f.navigate(s.filesWake(), (*core.FileBrowser).Up) })
+		ui.Button(c, "Refresh files").OnClick(func() { f.navigate(s.filesWake(), (*core.FileBrowser).Refresh) })
+	})
+	entries := b.Entries()
+	page, start, end := filesPageBounds(f.page, len(entries))
+	rangeLabel := "Files 0 of 0"
+	if len(entries) > 0 {
+		rangeLabel = fmt.Sprintf("Files %d–%d of %d", start+1, end, len(entries))
+	}
+	ui.Row(c).Gap(spaceControl).Wrap().Children(func() {
+		ui.Button(c, "Previous files page").Disabled(page == 0).OnClick(func() {
+			if !f.busy() && f.browser == b && page > 0 {
+				f.page = page - 1
+			}
+		})
+		ui.Text(c, rangeLabel)
+		ui.Button(c, "Next files page").Disabled(end >= len(entries)).OnClick(func() {
+			if !f.busy() && f.browser == b && end < len(entries) {
+				f.page = page + 1
+			}
+		})
 	})
 	ui.Scroll(c).Grow(1).Children(func() {
 		ui.Column(c).Gap(4).Children(func() {
-			for _, entry := range b.Entries() {
+			for _, entry := range entries[start:end] {
 				ui.Row(c.Key(entry.Name)).Children(func() {
 					if entry.Directory {
-						ui.Button(c, "Folder: "+entry.Name).OnClick(func() { s.fileResult(b.Enter(entry.Name)) })
+						ui.Button(c, "Folder: "+entry.Name).OnClick(func() { f.navigate(s.filesWake(), func(b *core.FileBrowser) error { return b.Enter(entry.Name) }) })
 					} else if entry.Regular && !entry.Symlink {
-						ui.Button(c, "Preview: "+entry.Name).OnClick(func() { s.previewFile(f, entry.Name) })
+						ui.Button(c, "Preview: "+entry.Name).OnClick(func() { f.previewFile(entry.Name, s.filesWake()) })
 					} else {
 						ui.Text(c, "Unsupported: "+entry.Name)
 					}

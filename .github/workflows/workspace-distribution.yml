@@ -2,7 +2,29 @@ name: Workspace Distribution
 
 on:
   push:
-    branches: [main, test/workspace-linux-notices, test/workspace-cloud-acceptance, test/workspace-installed-search]
+    branches: [main, test/workspace-linux-notices, test/workspace-cloud-acceptance, test/workspace-installed-search, fix/workspace-model-endpoint-port, ci/mygo-real-model-diagnostics-20261204]
+  pull_request:
+    branches: [main, fix/workspace-model-endpoint-port, ci/mygo-real-model-diagnostics-20261204]
+    paths:
+      - '.github/workflows/workspace-distribution.yml'
+      - 'cmd/mygo/installscript*.go'
+      - 'apps/workspace/cmd/mygo/**'
+      - 'apps/workspace/core/**'
+      - 'apps/workspace/adapters/model/**'
+      - 'apps/workspace/smoke-search-model-linux.sh'
+      - 'apps/workspace/preserve-smoke-service-logs.sh'
+      - 'apps/workspace/test-preserve-smoke-service-logs.sh'
+      - 'apps/workspace/verify-real-model-candidate.sh'
+      - 'apps/workspace/test-verify-real-model-candidate.sh'
+      - 'apps/workspace/test-real-model-workflow-wiring.py'
+      - 'apps/workspace/README.md'
+      - 'plugins/xerj/**'
+      - 'plugins/terminal/**'
+      - 'apps/workspace/probe-installed-search-linux.py'
+      - 'apps/workspace/test-installed-payload-linux.py'
+      - 'apps/workspace/check-required-go-tests.py'
+      - 'apps/workspace/smoke-install-linux.sh'
+      - 'apps/workspace/smoke-search-xerj-linux.sh'
   workflow_dispatch:
 
 permissions:
@@ -14,8 +36,38 @@ jobs:
     timeout-minutes: 25
     env:
       GOTOOLCHAIN: local
+      # Installed Terminal acceptance must also run without a live Search fixture.
+      MYGO_VERIFY_INSTALLED_TERMINAL: '1'
+      # Provider first-use/restart acceptance is independent of the XERJ fixture.
+      MYGO_VERIFY_INSTALLED_MODEL: '1'
+      MYGO_VERIFY_INSTALLED_SEARCH: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/test/workspace-installed-search' || github.ref == 'refs/heads/fix/workspace-model-endpoint-port' }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          # Pull requests build the event's synthetic merge commit, not just the head.
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify tested source
+        env:
+          EXPECTED_SHA: ${{ github.sha }}
+          EVENT_NAME: ${{ github.event_name }}
+          EXPECTED_BASE: ${{ github.event.pull_request.base.sha }}
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          if [ "$EVENT_NAME" = pull_request ]; then
+            test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+            test "$(git rev-parse HEAD^2)" = "$EXPECTED_HEAD"
+          fi
+          printf 'commit=%s tree=%s\n' "$(git rev-parse HEAD)" "$(git rev-parse 'HEAD^{tree}')"
+      - name: Test real-model candidate ref guard
+        run: bash apps/workspace/test-verify-real-model-candidate.sh
+      - name: Test safe failure-log preservation
+        run: bash apps/workspace/test-preserve-smoke-service-logs.sh
+      - name: Test real-model workflow wiring
+        run: python3 apps/workspace/test-real-model-workflow-wiring.py
       - uses: actions/setup-go@v6
         with:
           go-version: '1.27.4'
@@ -26,14 +78,105 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-0 libayatana-appindicator3-1 xvfb xauth xdotool dbus-x11 libgl1-mesa-dri libglx-mesa0 libegl-mesa0
-          if [[ "$GITHUB_REF" == refs/heads/test/workspace-installed-search ]]; then
-            sudo apt-get install -y --no-install-recommends at-spi2-core python3-pyatspi
-          fi
+          sudo apt-get install -y --no-install-recommends at-spi2-core python3-pyatspi
           bun install --frozen-lockfile
           bun run build
           go mod verify
+      - name: Verify Linux PTY regression tests actually ran
+        env:
+          CGO_ENABLED: '1' # Race instrumentation only; desktop builds do not use cgo.
+        run: |
+          set -euo pipefail
+          test "$(go env GOVERSION)" = go1.27.4
+          go test -json -race -count=1 -timeout=2m ./plugins/terminal/internal/pty | tee "$RUNNER_TEMP/pty-tests.jsonl"
+          python3 apps/workspace/check-required-go-tests.py "$RUNNER_TEMP/pty-tests.jsonl" \
+            github.com/egoist/mygo/plugins/terminal/internal/pty::TestLinuxWaitReadableHighFD \
+            github.com/egoist/mygo/plugins/terminal/internal/pty::TestLinuxWaitReadableClosed \
+            github.com/egoist/mygo/plugins/terminal/internal/pty::TestLinuxWaitReadableInterruptedByClose
       - name: Build Linux packages
         run: go run ./cmd/mygo build -platform linux/amd64 apps/workspace/cmd/mygo
+      - name: Verify Workspace reliability tests actually ran
+        run: |
+          set -o pipefail
+          test "$(go env GOVERSION)" = go1.27.4
+          export MYGO_GHOSTTY_VT="$PWD/apps/workspace/cmd/mygo/dist/linux-amd64/libghostty-vt.so"
+          test -s "$MYGO_GHOSTTY_VT"
+          xvfb-run -a dbus-run-session -- go test -json -race -count=1 -timeout=5m ./apps/workspace/... | tee "$RUNNER_TEMP/workspace-tests.jsonl"
+          python3 apps/workspace/check-required-go-tests.py "$RUNNER_TEMP/workspace-tests.jsonl" \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceBodyStretchesIdleTerminal \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceBodyStretchesIdleTerminal/default \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceBodyStretchesIdleTerminal/large \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceLiveTerminalLayoutAndInput \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceLiveTerminalLayoutAndInput/default \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceLiveTerminalLayoutAndInput/large \
+            github.com/egoist/mygo/apps/workspace/core::TestFilesRejectStaleRootEntries \
+            github.com/egoist/mygo/apps/workspace/core::TestFilesRejectStaleRootEntries/file-link \
+            github.com/egoist/mygo/apps/workspace/core::TestFilesRejectStaleRootEntries/directory-link \
+            github.com/egoist/mygo/apps/workspace/core::TestFilesRejectStaleRootEntries/ancestor-link \
+            github.com/egoist/mygo/apps/workspace/core::TestFilesRejectStaleRootEntries/file-fifo \
+            github.com/egoist/mygo/apps/workspace/core::TestFilesRejectStaleRootEntries/directory-fifo \
+            github.com/egoist/mygo/apps/workspace/core::TestFilesRejectStaleRootEntries/current-fifo \
+            github.com/egoist/mygo/apps/workspace/core::TestFilesRejectReplacementDuringOpen \
+            github.com/egoist/mygo/apps/workspace/core::TestFilesRejectReplacementDuringOpen/file-fifo \
+            github.com/egoist/mygo/apps/workspace/core::TestFilesRejectReplacementDuringOpen/directory-fifo \
+            github.com/egoist/mygo/apps/workspace/core::TestFilesRejectReplacementDuringOpen/file-link \
+            github.com/egoist/mygo/apps/workspace/core::TestFilesRejectReplacementDuringOpen/file-link-outside-root \
+            github.com/egoist/mygo/apps/workspace/core::TestFilesRejectReplacementDuringOpen/file-replaced \
+            github.com/egoist/mygo/apps/workspace/core::TestFilesRejectSymlinkObservedAfterOpen \
+            github.com/egoist/mygo/apps/workspace/core::TestFilesListingLimitPreservesSnapshot \
+            github.com/egoist/mygo/apps/workspace/core::TestDirectorySnapshotFailureAtomicity \
+            github.com/egoist/mygo/apps/workspace/core::TestDirectorySnapshotFailureAtomicity/no-progress \
+            github.com/egoist/mygo/apps/workspace/core::TestDirectorySnapshotFailureAtomicity/partial-read \
+            github.com/egoist/mygo/apps/workspace/core::TestDirectorySnapshotFailureAtomicity/metadata \
+            github.com/egoist/mygo/apps/workspace/core::TestDirectorySnapshotFailureAtomicity/close \
+            github.com/egoist/mygo/apps/workspace/core::TestDirectorySnapshotBoundaries \
+            github.com/egoist/mygo/apps/workspace/core::TestDirectorySnapshotUnsupportedReader \
+            github.com/egoist/mygo/apps/workspace/core::TestFilePreviewCloseFailure \
+            github.com/egoist/mygo/apps/workspace/core::TestFilePreviewCloseFailure/success \
+            github.com/egoist/mygo/apps/workspace/core::TestFilePreviewCloseFailure/close \
+            github.com/egoist/mygo/apps/workspace/core::TestFilePreviewCloseFailure/read-and-close \
+            github.com/egoist/mygo/apps/workspace/core::TestFilePreviewCloseFailure/limit-and-close \
+            github.com/egoist/mygo/apps/workspace/core::TestFilesEnterCloseFailurePreservesParentSnapshotAndAllowsRetry \
+            github.com/egoist/mygo/apps/workspace/core::TestFilesUpCloseFailurePreservesChildSnapshotAndAllowsRetry \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestFilesUIParentFailurePreservesSnapshotAndCanRetry \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestFilesUIPreviewFailureIsVisibleAndDismissible \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestFilesHiddenCompletedGrantCanBeRevoked \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestFilesViewRejectsStaleLinkAndRecovers \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestFilesNavigationKeepsUIResponsiveAndDiscardsCanceledResult \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestFilesHiddenPendingGrantCanBeRevoked \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestFilesGrantFailurePreservesPreviousAndSuccessfulReplacementClosesIt \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestFilesCancelDiscardsQueuedGrantAndRetainsAdmissionUntilCleanup \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestFilesRevocationWhilePreviewPending \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestFilesPageBoundaries \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestFilesPageAfterListing \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestFilesAsyncPaginationUI \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestFilesPaginationCanceledNavigationAndRevoke \
+            github.com/egoist/mygo/apps/workspace/core::TestWorkspacePrivateFilesRejectLinks \
+            github.com/egoist/mygo/apps/workspace/core::TestWorkspacePrivateFilesRejectLinks/state.json/existing \
+            github.com/egoist/mygo/apps/workspace/core::TestWorkspacePrivateFilesRejectLinks/state.json/dangling \
+            github.com/egoist/mygo/apps/workspace/core::TestWorkspacePrivateFilesRejectLinks/notes.md/existing \
+            github.com/egoist/mygo/apps/workspace/core::TestWorkspacePrivateFilesRejectLinks/notes.md/dangling \
+            github.com/egoist/mygo/apps/workspace/core::TestWorkspacePrivateFilesRejectNamedPipes \
+            github.com/egoist/mygo/apps/workspace/core::TestWorkspacePrivateFilesRejectNamedPipes/state.json \
+            github.com/egoist/mygo/apps/workspace/core::TestWorkspacePrivateFilesRejectNamedPipes/notes.md \
+            github.com/egoist/mygo/apps/workspace/core::TestWorkspaceSelectionRejectsLinkedReplacement \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceRestoredNoteRejectsLinkAndRecovers \
+            github.com/egoist/mygo/apps/workspace/core::TestWorkspaceCatalogFallbackSurvivesFailedSelection \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceStartupUsesDefaultWhenSelectedWorkspaceIsMissing \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestClosingChecksDirtyWorkspaceAfterItsDirectoryIsMoved \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestSearchCancelWaitsForWorkerCleanup \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestSearchCollectCompletedRequest \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestSearchCancelDiscardsCompletedButUncollectedResult \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestSearchHTTPDrainAndRestart \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceSearchErrorAndRecovery \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceSearchOutlivesLastTabAtDefaultSize \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceSessionManagerCanCancelHiddenSearch \
+            github.com/egoist/mygo/apps/workspace/adapters/model::TestChatArchiveRejectsLinkedWorkspaceFile \
+            github.com/egoist/mygo/apps/workspace/adapters/model::TestChatArchiveRejectsLinkedWorkspaceFile/load \
+            github.com/egoist/mygo/apps/workspace/adapters/model::TestChatArchiveRejectsLinkedWorkspaceFile/restore \
+            github.com/egoist/mygo/apps/workspace/adapters/model::TestChatArchiveRejectsLinkedWorkspaceFile/save \
+            github.com/egoist/mygo/apps/workspace/adapters/model::TestChatArchiveRejectsNamedPipe \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceChatArchiveRejectsLinkedArchive
       - name: Verify distribution files
         working-directory: apps/workspace/cmd/mygo/dist/linux-amd64
         run: |
@@ -47,9 +190,13 @@ jobs:
           tmp=$(mktemp -d)
           trap 'rm -rf -- "$tmp"' EXIT
           dpkg-deb -x mygo-workspace_0.1.0_amd64.deb "$tmp"
+          cmp mygo-workspace "$tmp/opt/mygo-workspace/mygo-workspace"
+          tar -xOzf mygo-workspace-0.1.0-linux-amd64.tar.gz mygo-workspace | cmp mygo-workspace -
+          cmp libghostty-vt.so "$tmp/opt/mygo-workspace/libghostty-vt.so"
           cmp "$notice" "$tmp/usr/share/doc/mygo-workspace/copyright"
           tar -xOzf mygo-workspace-0.1.0-linux-amd64.tar.gz copyright | cmp "$notice" -
           tar -xOzf mygo-workspace-0.1.0-linux-amd64.tar.gz libghostty-vt.so > "$tmp/ghostty-tar.so"
+          cmp libghostty-vt.so "$tmp/ghostty-tar.so"
           python3 ../../../../check-linux-native-notices.py "$tmp/opt/mygo-workspace/libghostty-vt.so" "$tmp/ghostty-tar.so"
           # Distinguish dynamic dependencies from the pinned static components.
           readelf -d "$tmp/opt/mygo-workspace/libghostty-vt.so" | grep '(NEEDED)'
@@ -57,29 +204,45 @@ jobs:
           python3 -c 'from pathlib import Path; data = Path("mygo-workspace").read_bytes(); print("Terminal theme name markers:", [name for name in ("Belafonte Day", "Belafonte Night") if name.encode() in data])'
           go version -m ./mygo-workspace > GO-BUILD-INFO.txt
           cat GO-BUILD-INFO.txt
+          grep -F "vcs.revision=$GITHUB_SHA" GO-BUILD-INFO.txt
+          grep -F 'vcs.modified=false' GO-BUILD-INFO.txt
+          grep -F 'CGO_ENABLED=0' GO-BUILD-INFO.txt
           # A changed binary inventory needs a new notice review.
           awk '$1 == "dep" { print $2, $3, $4 }' GO-BUILD-INFO.txt | LC_ALL=C sort > "$tmp/go-modules"
           diff -u ../../../../linux-go-notices.modules "$tmp/go-modules"
           sha256sum mygo-workspace_0.1.0_amd64.deb mygo-workspace-0.1.0-linux-amd64.tar.gz install.sh GO-BUILD-INFO.txt > SHA256SUMS
           sha256sum -c SHA256SUMS
       - name: Verify installed user application
+        env:
+          NO_AT_BRIDGE: '0'
         run: |
           bash -n apps/workspace/smoke-install-linux.sh
-          if [[ "$GITHUB_REF" == refs/heads/test/workspace-installed-search ]]; then
+          python3 apps/workspace/test-installed-payload-linux.py
+          if [[ "$MYGO_VERIFY_INSTALLED_SEARCH" == true ]]; then
             NO_AT_BRIDGE=0 xvfb-run -a dbus-run-session -- bash apps/workspace/smoke-search-xerj-linux.sh bash apps/workspace/smoke-install-linux.sh apps/workspace/cmd/mygo/dist/linux-amd64
           else
             xvfb-run -a dbus-run-session -- bash apps/workspace/smoke-install-linux.sh apps/workspace/cmd/mygo/dist/linux-amd64
           fi
-      - name: Test Debian package writer
-        run: go test ./cmd/mygo -run '^TestDebCopyright$' -count=1
+      - name: Test Linux archive installer and Debian package writer
+        run: |
+          test "$(id -u)" != 0
+          test "$(go env GOVERSION)" = go1.27.4
+          set -o pipefail
+          go test -json ./cmd/mygo -run '^(TestInstallScript|TestDebCopyright)$' -count=1 | tee "$RUNNER_TEMP/installer-tests.jsonl"
+          python3 apps/workspace/check-required-go-tests.py "$RUNNER_TEMP/installer-tests.jsonl" \
+            github.com/egoist/mygo/cmd/mygo::TestInstallScript \
+            github.com/egoist/mygo/cmd/mygo::TestDebCopyright
       - name: Verify apt-installed application
+        env:
+          NO_AT_BRIDGE: '0'
         run: |
           deb=apps/workspace/cmd/mygo/dist/linux-amd64/mygo-workspace_0.1.0_amd64.deb
           test "$(dpkg-query -W -f='${db:Status-Status}' mygo-workspace 2>/dev/null || true)" != installed
+          bash apps/workspace/smoke-install-linux.sh "${deb%/*}" --verify-deb
           sudo apt-get install -y --no-install-recommends "./$deb"
           trap 'sudo apt-get remove -y mygo-workspace' EXIT
-          if [[ "$GITHUB_REF" == refs/heads/test/workspace-installed-search ]]; then
-            NO_AT_BRIDGE=0 xvfb-run -a dbus-run-session -- bash apps/workspace/smoke-search-xerj-linux.sh bash apps/workspace/smoke-install-linux.sh "${deb%/*}" --deb-installed
+          if [[ "$MYGO_VERIFY_INSTALLED_SEARCH" == true ]]; then
+            MYGO_XERJ_SEARCH_KEYBOARD=1 NO_AT_BRIDGE=0 xvfb-run -a dbus-run-session -- bash apps/workspace/smoke-search-xerj-linux.sh bash apps/workspace/smoke-install-linux.sh "${deb%/*}" --deb-installed
           else
             xvfb-run -a dbus-run-session -- bash apps/workspace/smoke-install-linux.sh "${deb%/*}" --deb-installed
           fi
@@ -99,3 +262,180 @@ jobs:
             apps/workspace/cmd/mygo/dist/linux-amd64/SHA256SUMS
             apps/workspace/cmd/mygo/dist/linux-amd64/GO-BUILD-INFO.txt
           if-no-files-found: error
+      - name: Record verified Preview candidate provenance
+        if: ${{ success() && ((github.event_name == 'pull_request' && (github.head_ref == 'test/workspace-installed-search' || github.head_ref == 'fix/workspace-model-endpoint-port') && github.event.pull_request.head.repo.full_name == github.repository) || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/test/workspace-installed-search' || github.ref == 'refs/heads/fix/workspace-model-endpoint-port'))) }}
+        working-directory: apps/workspace/cmd/mygo/dist/linux-amd64
+        run: |
+          set -euo pipefail
+          test "$MYGO_VERIFY_INSTALLED_SEARCH" = true
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          sha256sum -c SHA256SUMS
+          printf 'kind=preview-acceptance-only\ncommit=%s\ntree=%s\nrun_id=%s\nrun_attempt=%s\nevent=%s\ngo=%s\n' \
+            "$(git rev-parse HEAD)" "$(git rev-parse 'HEAD^{tree}')" \
+            "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_EVENT_NAME" "$(go env GOVERSION)" > PREVIEW-PROVENANCE.txt
+          sha256sum PREVIEW-PROVENANCE.txt >> SHA256SUMS
+          sha256sum -c SHA256SUMS
+      - name: Upload Preview candidate for manual acceptance (not a release)
+        if: ${{ success() && ((github.event_name == 'pull_request' && (github.head_ref == 'test/workspace-installed-search' || github.head_ref == 'fix/workspace-model-endpoint-port') && github.event.pull_request.head.repo.full_name == github.repository) || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/test/workspace-installed-search' || github.ref == 'refs/heads/fix/workspace-model-endpoint-port'))) }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: mygo-workspace-preview-linux-amd64-${{ github.sha }}-${{ github.run_attempt }}
+          retention-days: 7
+          path: |
+            apps/workspace/cmd/mygo/dist/linux-amd64/mygo-workspace_0.1.0_amd64.deb
+            apps/workspace/cmd/mygo/dist/linux-amd64/mygo-workspace-0.1.0-linux-amd64.tar.gz
+            apps/workspace/cmd/mygo/dist/linux-amd64/install.sh
+            apps/workspace/cmd/mygo/dist/linux-amd64/SHA256SUMS
+            apps/workspace/cmd/mygo/dist/linux-amd64/GO-BUILD-INFO.txt
+            apps/workspace/cmd/mygo/dist/linux-amd64/PREVIEW-PROVENANCE.txt
+          if-no-files-found: error
+  real-model-linux-amd64:
+    name: Real XERJ + llama.cpp + Qwen inference (manual)
+    if: (github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/fix/workspace-model-endpoint-port' || github.ref == 'refs/heads/ci/mygo-real-model-diagnostics-20261204')) || (github.event_name == 'push' && github.ref == 'refs/heads/ci/mygo-real-model-diagnostics-20261204')
+    needs: linux-amd64
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      GOTOOLCHAIN: local
+      XERJ_DISABLE_FEEDBACK: 'true'
+      HF_HUB_DISABLE_TELEMETRY: '1'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify exact candidate
+        env:
+          EXPECTED_SHA: ${{ github.sha }}
+        run: |
+          set -eu
+          bash apps/workspace/verify-real-model-candidate.sh
+          mkdir -p "$RUNNER_TEMP/mygo-real-model-evidence"
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.27.4'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - name: Prepare toolchain and native runtime
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ca-certificates curl python3 libwebkit2gtk-4.1-0 \
+            libayatana-appindicator3-1 libgl1 libglx-mesa0 libegl-mesa0
+          bun install --frozen-lockfile
+          bun run build
+          go mod download
+          go mod verify
+          test "$(go env GOVERSION)" = go1.27.4
+      - name: Download and verify pinned real-model fixtures
+        id: fixtures
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/mygo-real-model"
+          evidence="$RUNNER_TEMP/mygo-real-model-evidence"
+          mkdir -p "$work/llama" "$evidence"
+          xerj_archive=xerj-1.0.0-rc.103-x86_64-unknown-linux-musl.tar.gz
+          llama_archive=llama-b12909-bin-ubuntu-x64.tar.gz
+          curl -fL --retry 5 --retry-all-errors --retry-delay 3 \
+            --connect-timeout 30 --max-time 600 \
+            "https://github.com/xerj-org/xerj/releases/download/v1.0.0-rc.103/$xerj_archive" \
+            -o "$work/$xerj_archive"
+          printf '%s  %s\n' \
+            cfb2b680ef0f8528c873a5056d4e1e6842b0a53b30d3ee5282dc7cb6d9dbe78b \
+            "$work/$xerj_archive" | sha256sum -c -
+          mapfile -t xerj_entries < <(tar -tzf "$work/$xerj_archive" | grep -Ex '(\./)?([^/]+/)?xerj' || true)
+          test "${#xerj_entries[@]}" -eq 1
+          tar -xOzf "$work/$xerj_archive" "${xerj_entries[0]}" > "$work/xerj"
+          chmod 700 "$work/xerj"
+          printf '%s  %s\n' \
+            925eb8ea41c37e26a69b60e862c1cb20476de730015a1defef0795e2da9b80e2 \
+            "$work/xerj" | sha256sum -c -
+          curl -fL --retry 5 --retry-all-errors --retry-delay 3 \
+            --connect-timeout 30 --max-time 600 \
+            "https://github.com/ggml-org/llama.cpp/releases/download/b12909/$llama_archive" \
+            -o "$work/$llama_archive"
+          printf '%s  %s\n' \
+            ccccd27421ff50287d7cccc4a6e333f519693cbe5077f2c6af333fc562b7457d \
+            "$work/$llama_archive" | sha256sum -c -
+          if tar -tzf "$work/$llama_archive" | grep -Eq '(^/|(^|/)\.\.(/|$))'; then
+            echo 'Unsafe path in pinned llama.cpp archive' >&2
+            exit 1
+          fi
+          tar -xzf "$work/$llama_archive" -C "$work/llama" --no-same-owner --no-same-permissions
+          mapfile -t llama_bins < <(find "$work/llama" -type f -name llama-server -print)
+          test "${#llama_bins[@]}" -eq 1
+          llama="${llama_bins[0]}"
+          chmod 700 "$llama"
+          printf '%s  %s\n' \
+            412a1711a9d50284dd4fd36a699ea52932e90bf4d5d9a8dd60dd38c1e10202ec \
+            "$llama" | sha256sum -c -
+          llama_dir=$(dirname "$llama")
+          lib_dirs=$(find "$work/llama" -type f -name 'lib*.so*' -printf '%h\n' | sort -u | paste -sd: -)
+          export LD_LIBRARY_PATH="$llama_dir${lib_dirs:+:$lib_dirs}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          ldd "$llama" | tee "$evidence/llama-ldd.txt"
+          if grep -q 'not found' "$evidence/llama-ldd.txt"; then
+            echo 'Unresolved llama.cpp shared library dependency' >&2
+            exit 1
+          fi
+          "$work/xerj" --version
+          "$llama" --version
+          model=qwen2.5-0.5b-instruct-q4_0.gguf
+          curl -fL --retry 5 --retry-all-errors --retry-delay 3 \
+            --connect-timeout 30 --max-time 1800 \
+            "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/9217f5db79a29953eb74d5343926648285ec7e67/$model?download=true" \
+            -o "$work/$model"
+          printf '%s  %s\n' \
+            7671c0c304e6ce5a7fc577bcb12aba01e2c155cc2efd29b2213c95b18edaf6ed \
+            "$work/$model" | sha256sum -c -
+          sha256sum "$work/xerj" "$llama" "$work/$model" > "$evidence/fixture-sha256.txt"
+          {
+            printf 'xerj_release_archive_sha256=%s\n' cfb2b680ef0f8528c873a5056d4e1e6842b0a53b30d3ee5282dc7cb6d9dbe78b
+            printf 'llama_cpp_release_archive_sha256=%s\n' ccccd27421ff50287d7cccc4a6e333f519693cbe5077f2c6af333fc562b7457d
+            printf 'qwen_repository_revision=%s\n' 9217f5db79a29953eb74d5343926648285ec7e67
+          } > "$evidence/fixture-provenance.txt"
+      - name: Run real Search to Chat to archive inference
+        id: real_model
+        env:
+          MYGO_COMBINED_LOG_DIR: ${{ runner.temp }}/mygo-real-model-evidence/service-logs
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/mygo-real-model"
+          evidence="$RUNNER_TEMP/mygo-real-model-evidence"
+          mapfile -t llama_bins < <(find "$work/llama" -type f -name llama-server -print)
+          test "${#llama_bins[@]}" -eq 1
+          llama="${llama_bins[0]}"
+          llama_dir=$(dirname "$llama")
+          lib_dirs=$(find "$work/llama" -type f -name 'lib*.so*' -printf '%h\n' | sort -u | paste -sd: -)
+          export LD_LIBRARY_PATH="$llama_dir${lib_dirs:+:$lib_dirs}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          set -o pipefail
+          bash apps/workspace/smoke-search-model-linux.sh \
+            "$work/xerj" "$llama" "$work/qwen2.5-0.5b-instruct-q4_0.gguf" \
+            2>&1 | tee "$evidence/real-model-smoke.log"
+      - name: Record exact run provenance
+        if: always()
+        run: |
+          set -eu
+          evidence="$RUNNER_TEMP/mygo-real-model-evidence"
+          mkdir -p "$evidence"
+          {
+            printf 'commit=%s\n' "$GITHUB_SHA"
+            printf 'tree=%s\n' "$(git rev-parse 'HEAD^{tree}' 2>/dev/null || echo unavailable)"
+            printf 'ref=%s\nevent=%s\nrun_id=%s\nrun_attempt=%s\n' \
+              "$GITHUB_REF" "$GITHUB_EVENT_NAME" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+            printf 'go=%s\nbun=%s\nos=%s\narch=%s\ncpus=%s\n' \
+              "$(go version 2>/dev/null || echo unavailable)" "$(bun --version 2>/dev/null || echo unavailable)" "$(uname -s)" "$(uname -m)" "$(nproc)"
+            awk '/MemTotal/ { print "mem_total_kib=" $2 }' /proc/meminfo 2>/dev/null || true
+            df -h "$RUNNER_TEMP" | tail -n 1 | sed 's/^/runner_temp_disk=/'
+            printf 'real_model_step_outcome=%s\n' '${{ steps.real_model.outcome }}'
+            printf 'fixture_step_outcome=%s\n' '${{ steps.fixtures.outcome }}'
+          } > "$evidence/run-provenance.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mygo-real-model-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/mygo-real-model-evidence/
+          if-no-files-found: warn
+          retention-days: 7

@@ -12,7 +12,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// chatViewSession owns UI drafts; only model.ChatSession crosses threads.
+// chatViewSession owns UI drafts; ChatSession and ConnectionTestSession own their background work.
 // Connection details are archived only explicitly; credentials and drafts never are.
 type chatViewSession struct {
 	sessionID         string
@@ -27,6 +27,9 @@ type chatViewSession struct {
 	confirmConnection bool
 	searchExcerpt     *chatSearchExcerpt
 	searchExcerptOpen bool
+	providerPicker    providerPicker
+	connectionTest    model.ConnectionTestSession
+	credentialBinding model.CredentialBinding
 }
 
 func (s *shell) chatSession() *chatViewSession {
@@ -37,7 +40,22 @@ func (s *shell) chatSession() *chatViewSession {
 	return nil
 }
 
+func (s *shell) syncChatCredential(ch *chatViewSession) bool {
+	if ch.credentialBinding.Observe(ch.endpoint, ch.modelName, &ch.apiKey) {
+		s.status = "Model connection changed; re-enter its API key if required"
+		return true
+	}
+	return false
+}
+
 func (s *shell) sendChat(ch *chatViewSession) {
+	if s.syncChatCredential(ch) {
+		return
+	}
+	if ch.connectionTest.Active() {
+		s.status = "Wait for the model inference test to finish or cancel it"
+		return
+	}
 	if ch.confirmConnection {
 		s.status = "Confirm the restored model before sending"
 		return
@@ -66,11 +84,56 @@ func (s *shell) sendChat(ch *chatViewSession) {
 		s.status = err.Error()
 		return
 	}
+	ch.connectionTest.TrackChatRun(run, ch.endpoint, ch.modelName)
 	s.recordChatRun(chatIdentity(ch), run)
 	ch.boundEndpoint, ch.boundModel = ch.endpoint, ch.modelName
 	ch.apiKey, ch.draft = "", ""
 	ch.searchExcerpt, ch.searchExcerptOpen = nil, false
 	s.status = ""
+}
+
+
+// renderModelInferenceTest exposes a separate, explicit readiness check. It
+// sends a fixed non-sensitive prompt and never adds the result to chat history.
+func (s *shell) renderModelInferenceTest(c *ui.Context, ch *chatViewSession) {
+	// Chat can finish between the frame's initial poll and its chat snapshot.
+	// Consume the terminal outcome before showing readiness in the idle UI.
+	ch.connectionTest.Poll(ch.endpoint, ch.modelName)
+	result := ch.connectionTest.Snapshot()
+	ui.Text(c, "Test sends one separate short prompt with an 8-token output cap; it does not enter chat history and may consume provider quota or incur charges.").FontSize(fontSmall)
+	if ch.connectionTest.Active() {
+		ui.Text(c, result.Message).FontSize(fontSmall)
+		ui.Button(c, "Cancel model inference test").OnClick(func() { ch.connectionTest.Cancel() })
+		return
+	}
+	ui.Button(c, "Test model inference").
+		Disabled(ch.confirmConnection || strings.TrimSpace(ch.endpoint) == "" || strings.TrimSpace(ch.modelName) == "").
+		OnClick(func() {
+			if s.syncChatCredential(ch) || ch.confirmConnection || ch.chat.Snapshot().Active {
+				return
+			}
+			endpoint, modelName, key := ch.endpoint, ch.modelName, ch.apiKey
+			ch.apiKey = ""
+			if err := ch.connectionTest.Start(context.Background(), endpoint, modelName, key); err != nil {
+				s.status = "Could not start model inference test: " + err.Error()
+				return
+			}
+			s.status = ""
+		})
+	if result.Message != "" {
+		ui.Text(c, result.Message).FontSize(fontSmall)
+	}
+	if !result.CheckedAt.IsZero() {
+		ui.Text(c, "Last test: "+result.CheckedAt.Local().Format("2006-01-02 15:04:05")+" · "+result.Duration.Round(time.Millisecond).String()).FontSize(fontSmall)
+	}
+	if result.State == model.ConnectionTestSucceeded {
+		// Schedule only a local repaint at evidence expiry, never another probe.
+		if remaining := time.Until(result.CheckedAt.Add(model.ConnectionTestFreshness)); remaining > 0 {
+			c.After(remaining)
+		} else {
+			c.After(time.Millisecond)
+		}
+	}
 }
 
 func (s *shell) clearChat(ch *chatViewSession) {
@@ -79,6 +142,7 @@ func (s *shell) clearChat(ch *chatViewSession) {
 		return
 	}
 	ch.boundEndpoint, ch.boundModel, ch.apiKey = "", "", ""
+	ch.connectionTest.Invalidate()
 	ch.draft = ""
 	ch.searchExcerpt, ch.searchExcerptOpen = nil, false
 	ch.archiveConfirm, ch.confirmConnection = false, false
@@ -86,6 +150,11 @@ func (s *shell) clearChat(ch *chatViewSession) {
 }
 
 func (s *shell) renderChat(c *ui.Context, snapshot core.WorkspaceSnapshot, paneID string, ch *chatViewSession) {
+	s.syncChatCredential(ch)
+	ch.connectionTest.Poll(ch.endpoint, ch.modelName)
+	if ch.connectionTest.Active() {
+		c.After(100 * time.Millisecond)
+	}
 	if core.SessionOwner(snapshot, chatIdentity(ch)) != paneID {
 		ui.Text(c, "Chat is displayed in another pane.")
 		ui.Button(c, "Show chat here").OnClick(func() { s.apply(s.workspace.Focus(paneID)) })
@@ -96,6 +165,11 @@ func (s *shell) renderChat(c *ui.Context, snapshot core.WorkspaceSnapshot, paneI
 	if ch.boundEndpoint == "" {
 		ui.TextInput(c.Key("chat-endpoint"), &ch.endpoint).Label("Chat completions endpoint").Placeholder("https://host/v1/chat/completions")
 		ui.TextInput(c.Key("chat-model"), &ch.modelName).Label("Model name")
+		s.syncChatCredential(ch)
+		ch.connectionTest.Poll(ch.endpoint, ch.modelName)
+		if !state.Active && !ch.confirmConnection {
+			s.renderProviderPicker(c, ch)
+		}
 	} else {
 		ui.Text(c, "Endpoint: "+ch.boundEndpoint)
 		ui.Text(c, "Model: "+ch.boundModel)
@@ -111,13 +185,14 @@ func (s *shell) renderChat(c *ui.Context, snapshot core.WorkspaceSnapshot, paneI
 			ui.Button(c, "Confirm restored model").OnClick(func() { ch.confirmConnection = false; s.status = "" })
 		}
 		ui.TextArea(c.Key("chat-message"), &ch.draft).Label("Message").Placeholder("Write a message…").Height(64).MinHeight(48).MaxLength(8192)
-		ui.TextInput(c.Key("chat-credential"), &ch.apiKey).Password().MaxLength(8192).Label("API key (optional; cleared on send)")
+		ui.TextInput(c.Key("chat-credential"), &ch.apiKey).Password().MaxLength(8192).Label("API key (optional; cleared on send or test)")
+		s.renderModelInferenceTest(c, ch)
 		sendLabel := "Send message"
 		if ch.searchExcerpt != nil {
 			sendLabel = "Send message with excerpt"
 		}
 		ui.Row(c).Gap(spaceControl).Wrap().Children(func() {
-			ui.Button(c, sendLabel).Disabled(ch.confirmConnection || strings.TrimSpace(ch.draft) == "").OnClick(func() { s.sendChat(ch) })
+			ui.Button(c, sendLabel).Disabled(ch.confirmConnection || ch.connectionTest.Active() || strings.TrimSpace(ch.draft) == "").OnClick(func() { s.sendChat(ch) })
 			ui.Button(c, "Clear conversation").Disabled(len(state.Turns) == 0).OnClick(func() { s.clearChat(ch) })
 		})
 		ui.Row(c).Gap(spaceControl).Wrap().Children(func() {
@@ -148,6 +223,9 @@ func (s *shell) renderChat(c *ui.Context, snapshot core.WorkspaceSnapshot, paneI
 					if turn.FinishReason != "" {
 						ui.Text(c, "Finish: "+turn.FinishReason).FontSize(fontSmall)
 					}
+					if i == len(state.Turns)-1 && state.FailureHint != "" {
+						ui.Text(c, state.FailureHint).FontSize(fontSmall)
+					}
 					if turn.State == model.ChatFailed || turn.State == model.ChatCanceled {
 						ui.Text(c, "Incomplete reply; this turn is excluded from future requests.").FontSize(fontSmall)
 					}
@@ -166,7 +244,7 @@ func (s *shell) renderChatActivity(c *ui.Context, snapshot core.WorkspaceSnapsho
 
 func canLoadChatArchive(ch *chatViewSession) bool {
 	snapshot := ch.chat.Snapshot()
-	return !snapshot.Active && len(snapshot.Turns) == 0 && ch.draft == "" && ch.apiKey == "" && ch.searchExcerpt == nil
+	return !snapshot.Active && !ch.connectionTest.Active() && len(snapshot.Turns) == 0 && ch.draft == "" && ch.apiKey == "" && ch.searchExcerpt == nil
 }
 
 func (s *shell) saveChatArchive(ch *chatViewSession) {
@@ -193,7 +271,9 @@ func (s *shell) loadChatArchive(ch *chatViewSession) {
 		s.status = "Chat archive load failed: " + err.Error()
 		return
 	}
+	ch.connectionTest.Invalidate()
 	ch.endpoint, ch.modelName = endpoint, modelName
+	ch.credentialBinding.Observe(ch.endpoint, ch.modelName, &ch.apiKey)
 	ch.boundEndpoint, ch.boundModel = endpoint, modelName
 	ch.archiveConfirm, ch.confirmConnection = false, true
 	s.status = "Chat archive loaded; confirm the model connection before sending"
