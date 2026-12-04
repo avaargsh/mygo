@@ -10,9 +10,9 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// filesSession retains an explicitly selected root only in memory.
 const filesPageSize = 100
 
+// filesSession retains an explicitly selected root only in memory.
 type filesSession struct {
 	root        *os.Root
 	browser     *core.FileBrowser
