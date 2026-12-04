@@ -1,0 +1,92 @@
+#!/usr/bin/env python3
+"""Regression checks for the real-model job's GitHub Actions wiring.
+
+This intentionally uses only the Python standard library available on GitHub
+hosted Ubuntu runners. It complements, but does not replace, hosted execution.
+"""
+from pathlib import Path
+import sys
+
+WORKFLOW = Path(__file__).resolve().parents[2] / ".github" / "workflows" / "workspace-distribution.yml"
+DIAGNOSTICS_REF = "refs/heads/ci/mygo-real-model-diagnostics-20261204"
+MODEL_REF = "refs/heads/fix/workspace-model-endpoint-port"
+
+
+def fail(message: str) -> None:
+    print(f"FAIL: {message}", file=sys.stderr)
+    raise SystemExit(1)
+
+
+def job_block(lines: list[str], name: str) -> list[str]:
+    marker = f"  {name}:"
+    try:
+        start = lines.index(marker)
+    except ValueError:
+        fail(f"missing job {name}")
+    end = next(
+        (i for i in range(start + 1, len(lines))
+         if lines[i].startswith("  ") and not lines[i].startswith("    ") and lines[i].endswith(":")),
+        len(lines),
+    )
+    return lines[start:end]
+
+
+def main() -> None:
+    if not WORKFLOW.is_file():
+        fail(f"workflow file not found: {WORKFLOW}")
+    lines = WORKFLOW.read_text(encoding="utf-8").splitlines()
+    source = "\n".join(lines)
+
+    if "  workflow_dispatch:" not in lines:
+        fail("manual workflow dispatch trigger is missing")
+    if DIAGNOSTICS_REF not in next((line for line in lines if line.strip().startswith("branches:")), ""):
+        fail("diagnostics branch is not included in push triggers")
+
+    linux = job_block(lines, "linux-amd64")
+    real = job_block(lines, "real-model-linux-amd64")
+    real_text = "\n".join(real)
+    linux_text = "\n".join(linux)
+
+    condition = next((line.strip()[4:].strip() for line in real if line.strip().startswith("if:")), "")
+    if not condition:
+        fail("real-model job has no explicit execution condition")
+    if "github.event_name == 'workflow_dispatch'" not in condition:
+        fail("real-model job is not manually dispatchable")
+    if MODEL_REF not in condition or DIAGNOSTICS_REF not in condition:
+        fail("manual dispatch condition does not allow both exact candidate refs")
+    if "github.event_name == 'push'" not in condition or DIAGNOSTICS_REF not in condition:
+        fail("diagnostics branch push does not trigger the candidate workflow")
+
+    if "    needs: linux-amd64" not in real:
+        fail("real-model job can run without the Linux distribution gate")
+    guard = next((i for i, line in enumerate(real) if line.strip() == "- name: Verify exact candidate"), -1)
+    fixtures = next((i for i, line in enumerate(real) if line.strip() == "- name: Download and verify pinned real-model fixtures"), -1)
+    if guard < 0 or fixtures < 0 or guard >= fixtures:
+        fail("exact candidate verification must precede model fixture downloads")
+    if "bash apps/workspace/verify-real-model-candidate.sh" not in real_text:
+        fail("real-model job does not execute the shared candidate guard")
+    if "EXPECTED_SHA: ${{ github.sha }}" not in real_text:
+        fail("real-model candidate guard is not bound to the event SHA")
+
+    if "bash apps/workspace/test-verify-real-model-candidate.sh" not in linux_text:
+        fail("candidate-ref regression is missing from the Linux PR gate")
+    if "bash apps/workspace/test-preserve-smoke-service-logs.sh" not in linux_text:
+        fail("safe-log regression is missing from the Linux PR gate")
+    if "python3 apps/workspace/test-real-model-workflow-wiring.py" not in linux_text:
+        fail("workflow-wiring regression is not executed by the Linux PR gate")
+
+    for path in (
+        "apps/workspace/verify-real-model-candidate.sh",
+        "apps/workspace/test-verify-real-model-candidate.sh",
+        "apps/workspace/test-real-model-workflow-wiring.py",
+    ):
+        if f"      - '{path}'" not in lines:
+            fail(f"PR path filter omits {path}")
+
+    if "          if: always()" not in real_text or "mygo-real-model-evidence/" not in real_text:
+        fail("real-model evidence artifact is not retained on failures")
+    print("PASS: real-model dispatch refs, push gate, dependency, exact-SHA guard, PR regressions and evidence wiring")
+
+
+if __name__ == "__main__":
+    main()
