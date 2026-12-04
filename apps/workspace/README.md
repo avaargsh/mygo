@@ -166,7 +166,9 @@ The Hosted real-model job is restricted to the exact candidate refs
 checks that the selected ref is allowlisted and that the checked-out commit
 matches `GITHUB_SHA`. The guard regression covers both permitted refs, rejects
 an unrelated ref, and rejects a mismatched commit SHA:
-`apps/workspace/test-verify-real-model-candidate.sh`.
+`apps/workspace/test-verify-real-model-candidate.sh`. Both the candidate-guard
+and safe-log regression scripts run in the regular Linux Distribution job,
+including pull-request validation, before any real-model assets are downloaded.
 
 The regression exercises Workspace widgets through `ui.NewTester`, checks
 real model discovery and explicit profile selection at the default window
