@@ -41,11 +41,12 @@ func TestConnectionTestSessionRequiresExplicitInferenceAndDoesNotRetainCredentia
 			Model    string    `json:"model"`
 			Messages []Message `json:"messages"`
 			Stream   bool      `json:"stream"`
+		MaxTokens int      `json:"max_tokens"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			t.Error(err)
 		}
-		if body.Model != "local-model" || !body.Stream || len(body.Messages) != 1 ||
+		if body.Model != "local-model" || !body.Stream || body.MaxTokens != connectionTestMaxTokens || len(body.Messages) != 1 ||
 			body.Messages[0].Role != "user" || body.Messages[0].Content != connectionTestPrompt {
 			t.Errorf("unexpected probe request: %+v", body)
 		}
