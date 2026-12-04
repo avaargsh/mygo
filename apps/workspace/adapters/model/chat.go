@@ -177,6 +177,9 @@ func (s *ChatSession) generate(ctx context.Context, run *ChatRun, stream StreamF
 	s.mu.Lock()
 	turn := &s.turns[index]
 	switch {
+	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+		turn.State = ChatFailed
+		err = context.DeadlineExceeded
 	case ctx.Err() != nil:
 		turn.State = ChatCanceled
 	case rejected != nil || err != nil || result.Text != turn.Assistant:
@@ -229,6 +232,9 @@ func (s *ChatSession) Clear() error {
 // Only known local status types contribute to UI diagnostics. Arbitrary stream
 // errors and provider response bodies are never shown or saved.
 func chatFailureHint(err error) string {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return "Model request timed out. Check the server and try again."
+	}
 	var status modelHTTPStatusError
 	if errors.As(err, &status) {
 		switch {
