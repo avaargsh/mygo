@@ -119,6 +119,17 @@ func (s *shell) renderModelInferenceTest(c *ui.Context, ch *chatViewSession) {
 	if result.Message != "" {
 		ui.Text(c, result.Message).FontSize(fontSmall)
 	}
+	if !result.CheckedAt.IsZero() {
+		ui.Text(c, "Last test: "+result.CheckedAt.Local().Format("2006-01-02 15:04:05")+" · "+result.Duration.Round(time.Millisecond).String()).FontSize(fontSmall)
+	}
+	if result.State == model.ConnectionTestSucceeded {
+		// Schedule only a local repaint at evidence expiry, never another probe.
+		if remaining := time.Until(result.CheckedAt.Add(model.ConnectionTestFreshness)); remaining > 0 {
+			c.After(remaining)
+		} else {
+			c.After(time.Millisecond)
+		}
+	}
 }
 
 func (s *shell) clearChat(ch *chatViewSession) {
