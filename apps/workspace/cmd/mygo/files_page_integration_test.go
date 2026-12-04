@@ -93,12 +93,18 @@ func TestFilesAsyncPaginationUI(t *testing.T) {
 		t.Fatal("failed navigation changed path or hid error")
 	}
 	assertPage(2, "Files 201–206 of 206")
+	if !tt.HasText(f.err) {
+		t.Fatalf("failed navigation error %q is not visible", f.err)
+	}
 	if err := os.Mkdir(docs, 0700); err != nil {
 		t.Fatal(err)
 	}
 	click("Folder: zz-docs")
 	waitFiles(t, f, tt)
 	assertPage(0, "Files 0 of 0")
+	if f.err != "" {
+		t.Fatalf("successful navigation retained stale error: %q", f.err)
+	}
 	click("Parent folder")
 	waitFiles(t, f, tt)
 	assertPage(0, "Files 1–100 of 206")
