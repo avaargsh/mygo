@@ -176,7 +176,18 @@ jobs:
             github.com/egoist/mygo/apps/workspace/adapters/model::TestChatArchiveRejectsLinkedWorkspaceFile/restore \
             github.com/egoist/mygo/apps/workspace/adapters/model::TestChatArchiveRejectsLinkedWorkspaceFile/save \
             github.com/egoist/mygo/apps/workspace/adapters/model::TestChatArchiveRejectsNamedPipe \
-            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceChatArchiveRejectsLinkedArchive
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceChatArchiveRejectsLinkedArchive \
+            github.com/egoist/mygo/apps/workspace/adapters/model::TestProviderFailureTransportPaths/stream_oversized_line \
+            github.com/egoist/mygo/apps/workspace/adapters/model::TestProviderFailureTransportPaths/stream_oversized_event \
+            github.com/egoist/mygo/apps/workspace/adapters/model::TestProviderFailureTransportPaths/stream_wire_limit \
+            github.com/egoist/mygo/apps/workspace/adapters/model::TestProviderFailureTransportPaths/stream_truncated_transport \
+            github.com/egoist/mygo/apps/workspace/adapters/model::TestConnectionTestSessionCancellationDiscardsLateResult \
+            github.com/egoist/mygo/apps/workspace/adapters/model::TestConnectionTestSessionInvalidatesResultWhenBindingChanges \
+            github.com/egoist/mygo/apps/workspace/adapters/model::TestRequestBudgetRejectsNilChatContext \
+            github.com/egoist/mygo/apps/workspace/adapters/model::TestRequestBudgetSharedAcrossChatAndProbe \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestChatRetryDraftRequiresExplicitSend \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceRequestBudgetPreservesDeniedInputs \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestRunHistoryShowsSanitizedFailureAfterClear
       - name: Verify distribution files
         working-directory: apps/workspace/cmd/mygo/dist/linux-amd64
         run: |

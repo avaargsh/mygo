@@ -89,9 +89,14 @@ It is not evidence of a published installer or successful native UI acceptance.
 - Each workspace shell admits at most four simultaneous Chat generations
   and explicit inference tests combined, including hidden chats. A rejected
   request is not queued or retried; its draft, selected excerpt and entered
-  credential remain available for an explicit later attempt. Canceling a
-  request releases its slot only after the client-side stream returns and
-  resources are released. This is not a server-side compute or catalog limit.
+  credential and pending archive confirmation remain available for an explicit
+  later attempt. Canceling a request releases its slot only after the
+  client-side stream returns and resources are released. This is not a server-side compute or catalog limit.
+- After a failed generation, preparing a retry draft requires the
+  original connection, an empty draft, no attached excerpt and no pending
+  archive confirmation. The previous prompt is restored without sending a
+  request; newly entered credentials are kept and old credentials or excerpts
+  are never restored. Review the draft and explicitly send it.
 - Save the chat archive explicitly, clear the conversation, then load the
   archive and confirm the restored model before sending a follow-up.
   Saving and restoring must not issue network requests. Profiles and

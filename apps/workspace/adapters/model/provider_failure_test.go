@@ -40,21 +40,29 @@ func TestProviderFailureClassification(t *testing.T) {
 
 func TestProviderFailureTransportPaths(t *testing.T) {
 	for _, tc := range []struct {
-		name   string
-		status int
-		body   string
-		stream bool
-		kind   FailureKind
+		name         string
+		status       int
+		body         string
+		stream       bool
+		kind         FailureKind
+		missingBytes int // simulate a transport truncation using Content-Length
 	}{
-		{"stream unauthorized", 401, "private-body", true, FailureAuth},
-		{"complete rate limit", 429, "private-body", false, FailureRateLimit},
-		{"stream malformed", 200, "data: private-body\n\n", true, FailureProtocol},
-		{"complete malformed", 200, "private-body", false, FailureProtocol},
-		{"stream missing finish", 200, "data: [DONE]\n\n", true, FailureProtocol},
+		{"stream unauthorized", 401, "private-body", true, FailureAuth, 0},
+		{"complete rate limit", 429, "private-body", false, FailureRateLimit, 0},
+		{"stream malformed", 200, "data: private-body\n\n", true, FailureProtocol, 0},
+		{"complete malformed", 200, "private-body", false, FailureProtocol, 0},
+		{"stream missing finish", 200, "data: [DONE]\n\n", true, FailureProtocol, 0},
+		{"stream oversized line", 200, "data: " + strings.Repeat("private-body", maxStreamEventBytes/len("private-body")+1) + "\n\n", true, FailureProtocol, 0},
+		{"stream oversized event", 200, strings.Repeat("data: "+strings.Repeat("private-body", 100)+"\n", maxStreamEventBytes/1200+1) + "\n", true, FailureProtocol, 0},
+		{"stream wire limit", 200, strings.Repeat(": private-body\n", maxStreamWireBytes/len(": private-body\n")+1), true, FailureProtocol, 0},
+		{"stream truncated transport", 200, "data: private-body\n", true, FailureTransport, 100},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "text/event-stream")
+				if tc.missingBytes > 0 {
+					w.Header().Set("Content-Length", fmt.Sprint(len(tc.body)+tc.missingBytes))
+				}
 				w.WriteHeader(tc.status)
 				fmt.Fprint(w, tc.body)
 			}))

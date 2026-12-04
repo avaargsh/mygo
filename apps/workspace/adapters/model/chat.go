@@ -173,6 +173,9 @@ func (s *ChatSession) StartRunWithBudget(budget *RequestBudget, parent context.C
 		}
 		outgoing += label + excerpt
 	}
+	if parent == nil {
+		return nil, errors.New("missing chat context")
+	}
 	if err := parent.Err(); err != nil {
 		return nil, err
 	}

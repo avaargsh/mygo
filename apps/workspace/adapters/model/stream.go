@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"mime"
@@ -142,6 +143,9 @@ func (c *Client) stream(ctx context.Context, apiKey string, messages []Message, 
 		return Completion{}, err
 	}
 	if err := scanner.Err(); err != nil {
+		if errors.Is(err, bufio.ErrTooLong) {
+			return Completion{}, providerFailureError{FailureProtocol, "model stream line exceeds limit"}
+		}
 		return Completion{}, modelTransportError(ctx, err, "could not read bounded model stream")
 	}
 	if limited.N <= 0 {

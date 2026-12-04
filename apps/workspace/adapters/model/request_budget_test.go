@@ -129,3 +129,19 @@ func TestRequestBudgetRejectedValidationDoesNotConsumeSlot(t *testing.T) {
 		t.Fatal("invalid request consumed slot")
 	}
 }
+
+func TestRequestBudgetRejectsNilChatContext(t *testing.T) {
+	var budget RequestBudget
+	var chat ChatSession
+	stream := func(context.Context, string, []Message, func(string) error) (Completion, error) {
+		t.Error("invalid request was dispatched")
+		return Completion{}, nil
+	}
+	run, err := chat.StartRunWithBudget(&budget, nil, stream, "", "prompt", "", nil)
+	if run != nil || err == nil || budget.InUse() != 0 {
+		t.Fatal("missing context accepted or consumed admission")
+	}
+	if state := chat.Snapshot(); state.Active || len(state.Turns) != 0 {
+		t.Fatal("invalid request changed conversation")
+	}
+}

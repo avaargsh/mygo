@@ -60,7 +60,6 @@ func (s *shell) sendChat(ch *chatViewSession) {
 		s.status = "Confirm the restored model before sending"
 		return
 	}
-	ch.archiveConfirm = false
 	if ch.boundEndpoint != "" && (ch.endpoint != ch.boundEndpoint || ch.modelName != ch.boundModel) {
 		s.status = "Clear conversation before changing its model connection"
 		return
@@ -84,6 +83,7 @@ func (s *shell) sendChat(ch *chatViewSession) {
 		s.status = err.Error()
 		return
 	}
+	ch.archiveConfirm = false
 	ch.connectionTest.TrackChatRun(run, ch.endpoint, ch.modelName)
 	s.recordChatRun(chatIdentity(ch), run)
 	ch.boundEndpoint, ch.boundModel = ch.endpoint, ch.modelName
@@ -91,7 +91,6 @@ func (s *shell) sendChat(ch *chatViewSession) {
 	ch.searchExcerpt, ch.searchExcerptOpen = nil, false
 	s.status = ""
 }
-
 
 // Keep the user's credential when admission or validation rejects the probe.
 func (s *shell) startModelInferenceTest(ch *chatViewSession) {
@@ -142,7 +141,7 @@ func (s *shell) renderModelInferenceTest(c *ui.Context, ch *chatViewSession) {
 // binding. Preparing a draft never sends a request.
 func retryDraftForChat(ch *chatViewSession) (string, bool) {
 	if ch.draft != "" || ch.searchExcerpt != nil || ch.searchExcerptOpen ||
-		ch.confirmConnection || ch.connectionTest.Active() ||
+		ch.archiveConfirm || ch.confirmConnection || ch.connectionTest.Active() ||
 		ch.boundEndpoint == "" || ch.endpoint != ch.boundEndpoint || ch.modelName != ch.boundModel {
 		return "", false
 	}
@@ -156,9 +155,7 @@ func (s *shell) prepareChatRetry(ch *chatViewSession) {
 		return
 	}
 	ch.draft = prompt
-	ch.apiKey = ""
-	ch.archiveConfirm = false
-	s.status = "Review the failed message, re-enter an API key if required, and explicitly send. Previous Search excerpts are not attached."
+	s.status = "Review the failed message, enter an API key if required, and explicitly send. Previous Search excerpts are not attached."
 }
 
 func (s *shell) clearChat(ch *chatViewSession) {
@@ -242,7 +239,7 @@ func (s *shell) renderChat(c *ui.Context, snapshot core.WorkspaceSnapshot, paneI
 		ui.Text(c, "Send includes your prompt, completed chat history, and any attached excerpt. Chat archives are explicit local plaintext and exclude credentials and unsent drafts.").FontSize(fontSmall)
 		ui.Column(c).Gap(spaceSection).Children(func() {
 			for i, turn := range state.Turns {
-				ui.Column(c.Key("turn-"+strconv.Itoa(i))).Gap(4).Children(func() {
+				ui.Column(c.Key("turn-" + strconv.Itoa(i))).Gap(4).Children(func() {
 					ui.Text(c, "You").Bold()
 					ui.Text(c, turn.User)
 					ui.Text(c, "Assistant · "+string(turn.State)).Bold()

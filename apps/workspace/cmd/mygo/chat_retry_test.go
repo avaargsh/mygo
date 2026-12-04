@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -66,17 +65,25 @@ func TestChatRetryDraftRequiresExplicitSend(t *testing.T) {
 		t.Fatal("retry preparation ignored connection confirmation")
 	}
 	ch.confirmConnection = false
-	ch.apiKey = "discard-me"
+	ch.apiKey = "fresh-key"
+	ch.archiveConfirm = true
+	s.prepareChatRetry(ch)
+	if ch.draft != "" || ch.apiKey != "fresh-key" || !ch.archiveConfirm {
+		t.Fatal("retry preparation changed inputs during archive confirmation")
+	}
+	ch.archiveConfirm = false
 	tt := ui.NewTester(s.view, 1200, 800)
 	tt.Frame()
 	if err := tt.Click("Prepare retry draft"); err != nil {
 		t.Fatal(err)
 	}
-	if ch.draft != "review this failed prompt" || ch.apiKey != "" || ch.searchExcerpt != nil || requests.Load() != 1 || ch.chat.Snapshot().Active {
-		t.Fatal("retry preparation changed request state or restored sensitive input")
+	if ch.draft != "review this failed prompt" || ch.apiKey != "fresh-key" || ch.searchExcerpt != nil || requests.Load() != 1 || ch.chat.Snapshot().Active {
+		t.Fatal("retry preparation changed request state, discarded the fresh key, or restored an excerpt")
 	}
-	ch.apiKey = "fresh-key"
 	s.sendChat(ch)
+	if ch.apiKey != "" {
+		t.Fatal("accepted retry retained credential")
+	}
 	wait.Until(t, "explicit retry to finish", func() bool { return !ch.chat.Snapshot().Active })
 	snapshot := ch.chat.Snapshot()
 	if requests.Load() != 2 || len(snapshot.Turns) != 2 || snapshot.Turns[0].State != model.ChatFailed || snapshot.Turns[1].State != model.ChatCompleted {

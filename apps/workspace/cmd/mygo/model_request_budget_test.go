@@ -34,8 +34,9 @@ func TestWorkspaceRequestBudgetPreservesDeniedInputs(t *testing.T) {
 	ch.draft, ch.apiKey = "keep draft", "keep-key"
 	ch.searchExcerpt = &chatSearchExcerpt{source: "fixture", text: "keep excerpt"}
 	s.syncChatCredential(ch)
+	ch.archiveConfirm = true
 	s.sendChat(ch)
-	if !strings.Contains(s.status, model.ErrModelRequestLimit.Error()) || ch.draft != "keep draft" || ch.apiKey != "keep-key" || ch.searchExcerpt == nil || ch.boundEndpoint != "" || len(s.chatRuns) != 0 || ch.chat.Snapshot().Active {
+	if !strings.Contains(s.status, model.ErrModelRequestLimit.Error()) || ch.draft != "keep draft" || ch.apiKey != "keep-key" || ch.searchExcerpt == nil || !ch.archiveConfirm || ch.boundEndpoint != "" || len(s.chatRuns) != 0 || ch.chat.Snapshot().Active {
 		t.Fatal("rejected Chat consumed input or created a run")
 	}
 	s.startModelInferenceTest(ch)
