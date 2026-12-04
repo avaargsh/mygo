@@ -26,4 +26,35 @@ mkdir -p "$tmp/source-symlink" "$tmp/destination-symlink"
 ln -s "$tmp/source/key" "$tmp/source-symlink/xerj.log"
 bash "$root/preserve-smoke-service-logs.sh" "$tmp/source-symlink" "$tmp/destination-symlink"
 test ! -e "$tmp/destination-symlink/xerj.log"
-printf 'PASS: allowlisted logs preserved; key redacted; corpus and symlink logs excluded; permissions restricted\n'
+# If the fixture key cannot be read as a regular non-symlink file, fail closed.
+mkdir -p "$tmp/source-keylink" "$tmp/destination-keylink"
+printf 'service echoed secret=do-not-copy-secret\n' > "$tmp/source-keylink/xerj.log"
+ln -s "$tmp/source/key" "$tmp/source-keylink/key"
+if bash "$root/preserve-smoke-service-logs.sh" "$tmp/source-keylink" "$tmp/destination-keylink"; then
+  echo 'FAIL: logs were preserved without a trustworthy fixture key' >&2
+  exit 1
+fi
+test ! -e "$tmp/destination-keylink/xerj.log"
+# Destination hardlinks must not truncate or overwrite files outside the private evidence directory.
+mkdir -p "$tmp/source-hardlink" "$tmp/destination-hardlink"
+printf 'hardlink source log\n' > "$tmp/source-hardlink/xerj.log"
+printf 'do-not-copy-secret\n' > "$tmp/source-hardlink/key"
+printf 'DO NOT MUTATE THIS FILE\n' > "$tmp/victim"
+ln "$tmp/victim" "$tmp/destination-hardlink/xerj.log"
+if bash "$root/preserve-smoke-service-logs.sh" "$tmp/source-hardlink" "$tmp/destination-hardlink"; then
+  echo 'FAIL: existing destination hardlink was silently overwritten' >&2
+  exit 1
+fi
+test "$(cat "$tmp/victim")" = 'DO NOT MUTATE THIS FILE'
+# A destination directory symlink must not redirect diagnostics or chmod its target.
+mkdir -p "$tmp/source-dirlink" "$tmp/outside"
+printf 'outside must remain private\n' > "$tmp/outside/marker"
+chmod 755 "$tmp/outside"
+ln -s "$tmp/outside" "$tmp/destination-dirlink"
+if bash "$root/preserve-smoke-service-logs.sh" "$tmp/source-dirlink" "$tmp/destination-dirlink"; then
+  echo 'FAIL: destination directory symlink was accepted' >&2
+  exit 1
+fi
+test "$(stat -c '%a' "$tmp/outside")" = 755
+test ! -e "$tmp/outside/xerj.log"
+printf 'PASS: allowlisted logs preserved; key redacted; corpus and symlink logs excluded; permissions restricted; destination links rejected\n'
