@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"time"
 	"unicode/utf8"
 )
 
@@ -56,11 +57,40 @@ type ChatSession struct {
 // ChatRun identifies one accepted generation. Its outcome survives clearing
 // the conversation. State and Cancel may be called concurrently.
 type ChatRun struct {
-	session *ChatSession
-	cancel  context.CancelFunc
-	done    chan struct{}
-	state   ChatState       // guarded by session.mu
-	failure ProviderFailure // guarded by session.mu
+	session      *ChatSession
+	cancel       context.CancelFunc
+	done         chan struct{}
+	state        ChatState       // guarded by session.mu
+	failure      ProviderFailure // guarded by session.mu
+	startedAt    time.Time
+	finishedAt   time.Time
+	recoveryHint string
+}
+
+// ChatRunSnapshot contains only run-local, non-persistent execution evidence.
+// State, failure and timings are read atomically under the session mutex.
+type ChatRunSnapshot struct {
+	State        ChatState
+	Failure      ProviderFailure
+	StartedAt    time.Time
+	FinishedAt   time.Time
+	Duration     time.Duration
+	RecoveryHint string
+}
+
+func (r *ChatRun) Snapshot() ChatRunSnapshot {
+	r.session.mu.Lock()
+	defer r.session.mu.Unlock()
+	end := r.finishedAt
+	if end.IsZero() {
+		end = time.Now()
+	}
+	var elapsed time.Duration
+	if !r.startedAt.IsZero() {
+		elapsed = end.Sub(r.startedAt)
+	}
+	return ChatRunSnapshot{State: r.state, Failure: r.failure, StartedAt: r.startedAt,
+		FinishedAt: r.finishedAt, Duration: elapsed, RecoveryHint: r.recoveryHint}
 }
 
 func (r *ChatRun) State() ChatState {
@@ -145,7 +175,7 @@ func (s *ChatSession) StartRun(parent context.Context, stream StreamFunc, key, p
 	}
 	messages = append(messages, Message{Role: "user", Content: outgoing})
 	ctx, cancel := context.WithCancel(parent)
-	run := &ChatRun{session: s, cancel: cancel, done: make(chan struct{}), state: ChatRunning}
+	run := &ChatRun{session: s, cancel: cancel, done: make(chan struct{}), state: ChatRunning, startedAt: time.Now()}
 	s.active = run
 	s.failureHint = ""
 	s.failure = ProviderFailure{}
@@ -207,8 +237,10 @@ func (s *ChatSession) generate(ctx context.Context, run *ChatRun, stream StreamF
 			s.failure = ClassifyProviderFailure(err)
 		}
 		run.failure = s.failure
+		run.recoveryHint = s.failureHint
 	}
 	run.state = turn.State
+	run.finishedAt = time.Now()
 	run.cancel = nil
 	s.active = nil
 	s.mu.Unlock()
