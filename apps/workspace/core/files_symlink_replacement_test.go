@@ -54,36 +54,38 @@ func TestFilesReadRejectsEntryReplacedWithSymlink(t *testing.T) {
 	}
 }
 
-type replacePathAfterOpenFS struct {
+type symlinkAfterOpenFS struct {
 	fs.ReadLinkFS
-	rootDir string
 	name    string
-	target  string
+	swapped bool
 }
 
-func (f replacePathAfterOpenFS) Open(name string) (fs.File, error) {
+func (f *symlinkAfterOpenFS) Open(name string) (fs.File, error) {
 	file, err := f.ReadLinkFS.Open(name)
-	if err != nil || name != f.name {
-		return file, err
+	if err == nil && name == f.name {
+		f.swapped = true
 	}
-	path := filepath.Join(f.rootDir, f.name)
-	if err := os.Remove(path); err != nil {
-		_ = file.Close()
-		return nil, err
+	return file, err
+}
+
+func (f *symlinkAfterOpenFS) Lstat(name string) (fs.FileInfo, error) {
+	if f.swapped && name == f.name {
+		link := fstest.MapFS{f.name: {Mode: fs.ModeSymlink, Data: []byte("hidden.txt")}}
+		return link.Lstat(name)
 	}
-	if err := os.Symlink(f.target, path); err != nil {
-		_ = file.Close()
-		return nil, err
+	return f.ReadLinkFS.Lstat(name)
+}
+
+func (f *symlinkAfterOpenFS) ReadLink(name string) (string, error) {
+	if f.swapped && name == f.name {
+		return "hidden.txt", nil
 	}
-	return file, nil
+	return f.ReadLinkFS.ReadLink(name)
 }
 
 func TestFilesReadRejectsPathReplacedAfterOpen(t *testing.T) {
 	rootDir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(rootDir, "visible.txt"), []byte("visible"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(rootDir, "hidden.txt"), []byte("hidden"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	root, err := os.OpenRoot(rootDir)
@@ -95,12 +97,7 @@ func TestFilesReadRejectsPathReplacedAfterOpen(t *testing.T) {
 	if !ok {
 		t.Fatal("os.Root filesystem does not expose no-follow metadata")
 	}
-	fsys := replacePathAfterOpenFS{
-		ReadLinkFS: rootFS,
-		rootDir:    rootDir,
-		name:       "visible.txt",
-		target:     "hidden.txt",
-	}
+	fsys := &symlinkAfterOpenFS{ReadLinkFS: rootFS, name: "visible.txt"}
 	b, err := NewFileBrowser(fsys)
 	if err != nil {
 		t.Fatal(err)
