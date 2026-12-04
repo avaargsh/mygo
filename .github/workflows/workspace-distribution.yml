@@ -22,6 +22,7 @@ on:
       - 'plugins/terminal/**'
       - 'apps/workspace/probe-installed-search-linux.py'
       - 'apps/workspace/test-installed-payload-linux.py'
+      - 'apps/workspace/test-installed-model-fixture.py'
       - 'apps/workspace/check-required-go-tests.py'
       - 'apps/workspace/smoke-install-linux.sh'
       - 'apps/workspace/smoke-search-xerj-linux.sh'
@@ -68,6 +69,8 @@ jobs:
         run: bash apps/workspace/test-preserve-smoke-service-logs.sh
       - name: Test real-model workflow wiring
         run: python3 apps/workspace/test-real-model-workflow-wiring.py
+      - name: Test installed model HTTP fixture
+        run: python3 -B apps/workspace/test-installed-model-fixture.py
       - uses: actions/setup-go@v6
         with:
           go-version: '1.27.4'
@@ -185,6 +188,7 @@ jobs:
             github.com/egoist/mygo/apps/workspace/adapters/model::TestConnectionTestSessionInvalidatesResultWhenBindingChanges \
             github.com/egoist/mygo/apps/workspace/adapters/model::TestRequestBudgetRejectsNilChatContext \
             github.com/egoist/mygo/apps/workspace/adapters/model::TestRequestBudgetSharedAcrossChatAndProbe \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestProviderPickerAtDefaultWindow \
             github.com/egoist/mygo/apps/workspace/cmd/mygo::TestChatRetryDraftRequiresExplicitSend \
             github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceRequestBudgetPreservesDeniedInputs \
             github.com/egoist/mygo/apps/workspace/cmd/mygo::TestRunHistoryShowsSanitizedFailureAfterClear
@@ -301,8 +305,8 @@ jobs:
             apps/workspace/cmd/mygo/dist/linux-amd64/PREVIEW-PROVENANCE.txt
           if-no-files-found: error
   real-model-linux-amd64:
-    name: Real XERJ + llama.cpp + Qwen inference (manual)
-    if: (github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/fix/workspace-model-endpoint-port' || github.ref == 'refs/heads/ci/mygo-real-model-diagnostics-20261204')) || (github.event_name == 'push' && github.ref == 'refs/heads/ci/mygo-real-model-diagnostics-20261204')
+    name: Real XERJ + llama.cpp + Qwen inference
+    if: (github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/fix/workspace-model-endpoint-port' || github.ref == 'refs/heads/ci/mygo-real-model-diagnostics-20261204')) || (github.event_name == 'push' && github.ref == 'refs/heads/ci/mygo-real-model-diagnostics-20261204') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feat/workspace-provider-inference-check-stacked-20261204' && github.base_ref == 'ci/mygo-real-model-diagnostics-20261204')
     needs: linux-amd64
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -319,10 +323,13 @@ jobs:
       - name: Verify exact candidate
         env:
           EXPECTED_SHA: ${{ github.sha }}
+          EXPECTED_BASE: ${{ github.event.pull_request.base.sha }}
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
         run: |
-          set -eu
-          bash apps/workspace/verify-real-model-candidate.sh
+          set -euo pipefail
           mkdir -p "$RUNNER_TEMP/mygo-real-model-evidence"
+          bash apps/workspace/verify-real-model-candidate.sh | tee "$RUNNER_TEMP/mygo-real-model-evidence/candidate-source.txt"
       - uses: actions/setup-go@v6
         with:
           go-version: '1.27.4'

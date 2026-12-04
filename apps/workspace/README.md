@@ -136,10 +136,15 @@ The Linux distribution gate also requires the installed provider smoke via
 `MYGO_VERIFY_INSTALLED_MODEL=1` and `smoke-install-linux.sh` (both archive and
 apt-installed modes). On a compatible graphical host it drives the actual
 window through AT-SPI/X11 input using a disposable local catalog/SSE fixture:
-discover, save, explicitly apply, send, restart and select the persisted
-profile. It does not require XERJ or a model download and is not a real-model
-inference or upstream cancellation gate. Do not count it as passed without
-the installed-window execution.
+discover, save, explicitly apply, run an isolated 8-token inference test
+without consuming the draft, surface HTTP 429 and stale readiness, prepare
+a retry without dispatch, explicitly send, verify sanitized Run History,
+then restart and select the persisted profile with empty readiness/history.
+The fixture's HTTP contract is separately checked with
+`python3 -B apps/workspace/test-installed-model-fixture.py`; neither this
+test nor the widget tester is installed-window execution. The native smoke
+does not require XERJ or a model download and is not a real-model inference
+or upstream cancellation gate.
 
 The distribution gate compares TAR and DEB executable/library bytes with
 the exact clean build and verifies its VCS revision. The installed smoke
@@ -177,8 +182,8 @@ Never substitute a production model endpoint, real credentials or user data.
 
 The regression exercises Workspace widgets through `ui.NewTester`, checks
 real model discovery and explicit profile selection at the default window
-size, an actual upstream HTTP 401 and safe failure hint, the exact selected
-excerpt sent over HTTP (not the other passage or source metadata), stale-result
+size, an actual isolated 8-token inference check, HTTP 401 with structured
+failure and stale readiness, the exact selected excerpt sent over HTTP (not the other passage or source metadata), stale-result
 rejection, no implicit inference, archive confirmation, profile/workspace
 isolation and explicit restore/connection confirmation. After real inference
 and a follow-up, it cancels a real HTTP response held by the local relay and
@@ -188,8 +193,13 @@ grade model accuracy, or open a native window. The live test is skipped only
 when all four `MYGO_COMBINED_*`
 fixture variables are empty; partial or invalid configuration fails before
 network activity. Ordinary unit tests do not require either service.
-This is a local opt-in test, not a substitute for hosted CI, desktop/installer
-acceptance or independent review.
+The distribution workflow retains the existing manual and diagnostics-branch
+push gates, and runs this real-model test for the same-repository stacked
+provider-inference PR after the Linux distribution job succeeds. It verifies
+the exact event SHA and both ordered merge parents before downloading the
+pinned fixtures, retaining the source identity with the evidence. A local
+pass is not a substitute for hosted CI, desktop/installer acceptance or
+independent review.
 
 ## Run from the repository root
 
@@ -698,10 +708,15 @@ The Linux distribution gate also requires the installed provider smoke via
 `MYGO_VERIFY_INSTALLED_MODEL=1` and `smoke-install-linux.sh` (both archive and
 apt-installed modes). On a compatible graphical host it drives the actual
 window through AT-SPI/X11 input using a disposable local catalog/SSE fixture:
-discover, save, explicitly apply, send, restart and select the persisted
-profile. It does not require XERJ or a model download and is not a real-model
-inference or upstream cancellation gate. Do not count it as passed without
-the installed-window execution.
+discover, save, explicitly apply, run an isolated 8-token inference test
+without consuming the draft, surface HTTP 429 and stale readiness, prepare
+a retry without dispatch, explicitly send, verify sanitized Run History,
+then restart and select the persisted profile with empty readiness/history.
+The fixture's HTTP contract is separately checked with
+`python3 -B apps/workspace/test-installed-model-fixture.py`; neither this
+test nor the widget tester is installed-window execution. The native smoke
+does not require XERJ or a model download and is not a real-model inference
+or upstream cancellation gate.
 
 The distribution gate compares TAR and DEB executable/library bytes with
 the exact clean build and verifies its VCS revision. The installed smoke
@@ -1262,10 +1277,15 @@ The Linux distribution gate also requires the installed provider smoke via
 `MYGO_VERIFY_INSTALLED_MODEL=1` and `smoke-install-linux.sh` (both archive and
 apt-installed modes). On a compatible graphical host it drives the actual
 window through AT-SPI/X11 input using a disposable local catalog/SSE fixture:
-discover, save, explicitly apply, send, restart and select the persisted
-profile. It does not require XERJ or a model download and is not a real-model
-inference or upstream cancellation gate. Do not count it as passed without
-the installed-window execution.
+discover, save, explicitly apply, run an isolated 8-token inference test
+without consuming the draft, surface HTTP 429 and stale readiness, prepare
+a retry without dispatch, explicitly send, verify sanitized Run History,
+then restart and select the persisted profile with empty readiness/history.
+The fixture's HTTP contract is separately checked with
+`python3 -B apps/workspace/test-installed-model-fixture.py`; neither this
+test nor the widget tester is installed-window execution. The native smoke
+does not require XERJ or a model download and is not a real-model inference
+or upstream cancellation gate.
 
 The distribution gate compares TAR and DEB executable/library bytes with
 the exact clean build and verifies its VCS revision. The installed smoke

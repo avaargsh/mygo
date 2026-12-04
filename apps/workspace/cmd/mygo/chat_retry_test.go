@@ -72,7 +72,7 @@ func TestChatRetryDraftRequiresExplicitSend(t *testing.T) {
 		t.Fatal("retry preparation changed inputs during archive confirmation")
 	}
 	ch.archiveConfirm = false
-	tt := ui.NewTester(s.view, 1200, 800)
+	tt := ui.NewTester(s.view, 1000, 680)
 	tt.Frame()
 	if err := tt.Click("Prepare retry draft"); err != nil {
 		t.Fatal(err)
@@ -80,7 +80,10 @@ func TestChatRetryDraftRequiresExplicitSend(t *testing.T) {
 	if ch.draft != "review this failed prompt" || ch.apiKey != "fresh-key" || ch.searchExcerpt != nil || requests.Load() != 1 || ch.chat.Snapshot().Active {
 		t.Fatal("retry preparation changed request state, discarded the fresh key, or restored an excerpt")
 	}
-	s.sendChat(ch)
+	tt.Frame()
+	if err := tt.Click("Send message"); err != nil {
+		t.Fatal(err)
+	}
 	if ch.apiKey != "" {
 		t.Fatal("accepted retry retained credential")
 	}

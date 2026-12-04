@@ -10,6 +10,7 @@ import sys
 WORKFLOW = Path(__file__).resolve().parents[2] / ".github" / "workflows" / "workspace-distribution.yml"
 DIAGNOSTICS_BRANCH = "ci/mygo-real-model-diagnostics-20261204"
 MODEL_BRANCH = "fix/workspace-model-endpoint-port"
+STACKED_BRANCH = "feat/workspace-provider-inference-check-stacked-20261204"
 GITHUB_SHA_EXPRESSION = "EXPECTED_SHA: $" + "{{ github.sha }}"
 
 
@@ -74,6 +75,14 @@ def main() -> None:
         fail("manual dispatch condition does not allow both exact candidate refs")
     if "github.event_name == 'push'" not in condition or f"refs/heads/{DIAGNOSTICS_BRANCH}" not in condition:
         fail("diagnostics branch push does not trigger the candidate workflow")
+    pr_clause = next((part for part in condition.split(" || (") if part.startswith("github.event_name == 'pull_request'")), "")
+    if any(term not in pr_clause for term in (
+        "github.event_name == 'pull_request'",
+        "github.event.pull_request.head.repo.full_name == github.repository",
+        f"github.head_ref == '{STACKED_BRANCH}'",
+        f"github.base_ref == '{DIAGNOSTICS_BRANCH}'",
+    )):
+        fail("real-model job must run for the exact same-repository stacked PR")
 
     if "    needs: linux-amd64" not in real:
         fail("real-model job can run without the Linux distribution gate")
@@ -85,6 +94,15 @@ def main() -> None:
         fail("real-model job does not execute the shared candidate guard")
     if GITHUB_SHA_EXPRESSION not in real_text:
         fail("real-model candidate guard is not bound to the event SHA")
+    for binding in (
+        "EXPECTED_BASE: $" + "{{ github.event.pull_request.base.sha }}",
+        "EXPECTED_HEAD: $" + "{{ github.event.pull_request.head.sha }}",
+        "EXPECTED_HEAD_REPOSITORY: $" + "{{ github.event.pull_request.head.repo.full_name }}",
+    ):
+        if binding not in real_text:
+            fail(f"real-model guard is missing event binding {binding}")
+    if 'candidate-source.txt' not in real_text:
+        fail("verified candidate identity is not retained with evidence")
 
     if "bash apps/workspace/test-verify-real-model-candidate.sh" not in linux_text:
         fail("candidate-ref regression is missing from the Linux PR gate")
@@ -92,11 +110,15 @@ def main() -> None:
         fail("safe-log regression is missing from the Linux PR gate")
     if "python3 apps/workspace/test-real-model-workflow-wiring.py" not in linux_text:
         fail("workflow-wiring regression is not executed by the Linux PR gate")
+    if "python3 -B apps/workspace/test-installed-model-fixture.py" not in linux_text:
+        fail("installed HTTP protocol fixture is not verified before native acceptance")
 
     for path in (
         "apps/workspace/verify-real-model-candidate.sh",
         "apps/workspace/test-verify-real-model-candidate.sh",
         "apps/workspace/test-real-model-workflow-wiring.py",
+        "apps/workspace/probe-installed-search-linux.py",
+        "apps/workspace/test-installed-model-fixture.py",
     ):
         if f"      - '{path}'" not in lines:
             fail(f"PR path filter omits {path}")
@@ -105,7 +127,7 @@ def main() -> None:
         fail("real-model evidence upload is not retained on failures")
     if not any("mygo-real-model-evidence/" in line for line in real):
         fail("real-model evidence artifact path is missing")
-    print("PASS: real-model dispatch refs, push gate, dependency, exact-SHA guard, PR regressions and evidence wiring")
+    print("PASS: real-model dispatch/push/stacked PR gates, identity guard, installed fixture and evidence wiring")
 
 
 if __name__ == "__main__":

@@ -35,10 +35,10 @@ func TestProviderPickerAtDefaultWindow(t *testing.T) {
 				return
 			}
 			var body struct {
-				Model    string          `json:"model"`
-				Messages []model.Message `json:"messages"`
-				Stream   bool            `json:"stream"`
-				MaxTokens int            `json:"max_tokens"`
+				Model     string          `json:"model"`
+				Messages  []model.Message `json:"messages"`
+				Stream    bool            `json:"stream"`
+				MaxTokens int             `json:"max_tokens"`
 			}
 			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 				http.Error(w, "invalid request", http.StatusBadRequest)
@@ -143,6 +143,8 @@ func TestProviderPickerAtDefaultWindow(t *testing.T) {
 		t.Fatal("save or use sent automatic model traffic")
 	}
 	const inferenceKey = "explicit-inference-fixture-key"
+	const unsentDraft = "keep this unsent message"
+	typeField("Message", unsentDraft)
 	typeField("API key (optional; cleared on send or test)", inferenceKey)
 	click("Test model inference")
 	wait.Until(t, "explicit model inference test", func() bool {
@@ -156,8 +158,11 @@ func TestProviderPickerAtDefaultWindow(t *testing.T) {
 	if requests.Load() != 2 || ch.apiKey != "" {
 		t.Fatal("inference test did not send exactly one request or retained its credential")
 	}
-	if len(ch.chat.Snapshot().Turns) != 0 || ch.boundEndpoint != "" {
-		t.Fatal("inference test changed the conversation or bound it")
+	if len(ch.chat.Snapshot().Turns) != 0 || ch.boundEndpoint != "" || ch.draft != unsentDraft {
+		t.Fatal("inference test changed the conversation, bound it, or lost the unsent draft")
+	}
+	if control, ok := tt.Access("Clear conversation"); !ok || !control.Disabled {
+		t.Fatal("inference test enabled Clear conversation without a Chat turn")
 	}
 	raw, err = os.ReadFile(filepath.Join(root, "providers.json"))
 	if err != nil || strings.Contains(string(raw), inferenceKey) {
