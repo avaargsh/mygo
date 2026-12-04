@@ -27,7 +27,15 @@ cleanup() {
     fi
   done
   if [[ $rc != 0 ]]; then
-    echo "Combined fixture failed (exit $rc); fixture logs removed with disposable state." >&2
+    if [[ -n ${MYGO_COMBINED_LOG_DIR:-} ]]; then
+      if bash apps/workspace/preserve-smoke-service-logs.sh "$tmp" "$MYGO_COMBINED_LOG_DIR"; then
+        echo "Combined fixture failed (exit $rc); allowlisted service logs preserved." >&2
+      else
+        echo "Combined fixture failed (exit $rc); service-log preservation also failed." >&2
+      fi
+    else
+      echo "Combined fixture failed (exit $rc); fixture logs removed with disposable state." >&2
+    fi
   fi
   rm -rf -- "$tmp"
 }
