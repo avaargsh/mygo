@@ -132,6 +132,7 @@ func TestFilesUIRefreshClampsPageAfterDirectoryShrinks(t *testing.T) {
 	if err := tt.Click("Next files page"); err != nil {
 		t.Fatal(err)
 	}
+	tt.Frame()
 	if err := tt.Click("Next files page"); err != nil {
 		t.Fatal(err)
 	}
