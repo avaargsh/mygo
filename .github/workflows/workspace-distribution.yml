@@ -4,7 +4,7 @@ on:
   push:
     branches: [main, test/workspace-linux-notices, test/workspace-cloud-acceptance, test/workspace-installed-search, fix/workspace-model-endpoint-port, ci/mygo-real-model-diagnostics-20261204]
   pull_request:
-    branches: [main, fix/workspace-model-endpoint-port]
+    branches: [main, fix/workspace-model-endpoint-port, ci/mygo-real-model-diagnostics-20261204]
     paths:
       - '.github/workflows/workspace-distribution.yml'
       - 'cmd/mygo/installscript*.go'
