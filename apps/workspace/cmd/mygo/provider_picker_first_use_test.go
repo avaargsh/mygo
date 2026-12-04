@@ -38,12 +38,13 @@ func TestProviderPickerAtDefaultWindow(t *testing.T) {
 				Model    string          `json:"model"`
 				Messages []model.Message `json:"messages"`
 				Stream   bool            `json:"stream"`
+				MaxTokens int            `json:"max_tokens"`
 			}
 			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 				http.Error(w, "invalid request", http.StatusBadRequest)
 				return
 			}
-			if body.Model != "synthetic-local-model" || !body.Stream || len(body.Messages) != 1 ||
+			if body.Model != "synthetic-local-model" || !body.Stream || body.MaxTokens != 8 || len(body.Messages) != 1 ||
 				body.Messages[0].Role != "user" || body.Messages[0].Content != "Reply with exactly OK." {
 				http.Error(w, "unexpected inference payload", http.StatusBadRequest)
 				return
