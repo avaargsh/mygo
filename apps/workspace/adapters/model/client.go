@@ -67,7 +67,7 @@ func NewClient(endpoint, model string) (*Client, error) {
 // Close releases idle HTTP connections. Active calls belong to their context.
 func (c *Client) Close() { c.http.CloseIdleConnections() }
 
-func (c *Client) request(ctx context.Context, apiKey string, messages []Message, stream bool) (*http.Response, error) {
+func (c *Client) request(ctx context.Context, apiKey string, messages []Message, stream bool, maxTokens int) (*http.Response, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -91,7 +91,8 @@ func (c *Client) request(ctx context.Context, apiKey string, messages []Message,
 		Model    string    `json:"model"`
 		Messages []Message `json:"messages"`
 		Stream   bool      `json:"stream"`
-	}{c.model, messages, stream})
+		MaxTokens int      `json:"max_tokens,omitempty"`
+	}{c.model, messages, stream, maxTokens})
 	if err != nil || len(body) > maxRequestBytes {
 		return nil, errors.New("invalid or oversized model request")
 	}
@@ -119,7 +120,7 @@ func (c *Client) request(ctx context.Context, apiKey string, messages []Message,
 }
 
 func (c *Client) Complete(ctx context.Context, apiKey string, messages []Message) (Completion, error) {
-	resp, err := c.request(ctx, apiKey, messages, false)
+	resp, err := c.request(ctx, apiKey, messages, false, 0)
 	if err != nil {
 		return Completion{}, err
 	}
