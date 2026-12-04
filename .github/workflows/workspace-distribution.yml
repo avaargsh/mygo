@@ -277,7 +277,7 @@ jobs:
             apps/workspace/cmd/mygo/dist/linux-amd64/GO-BUILD-INFO.txt
             apps/workspace/cmd/mygo/dist/linux-amd64/PREVIEW-PROVENANCE.txt
           if-no-files-found: error
-real-model-linux-amd64:
+  real-model-linux-amd64:
     name: Real XERJ + llama.cpp + Qwen inference (manual)
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fix/workspace-model-endpoint-port'
     needs: linux-amd64
