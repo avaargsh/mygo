@@ -173,6 +173,9 @@ jobs:
             github.com/egoist/mygo/apps/workspace/cmd/mygo::TestSearchHTTPDrainAndRestart \
             github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceSearchErrorAndRecovery \
             github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceSearchOutlivesLastTabAtDefaultSize \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestSearchSplitPaneQueryAndResults \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestSearchSplitPaneQueryAndResults/Split_right \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestSearchSplitPaneQueryAndResults/Split_down \
             github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceSessionManagerCanCancelHiddenSearch \
             github.com/egoist/mygo/apps/workspace/adapters/model::TestChatArchiveRejectsLinkedWorkspaceFile \
             github.com/egoist/mygo/apps/workspace/adapters/model::TestChatArchiveRejectsLinkedWorkspaceFile/load \
