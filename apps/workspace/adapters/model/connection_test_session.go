@@ -9,6 +9,7 @@ import (
 // A connection test is an explicit, isolated inference request. It is not a
 // catalog ping: it sends this fixed non-sensitive prompt to the selected model.
 const connectionTestPrompt = "Reply with exactly OK."
+const connectionTestMaxTokens = 8
 
 type ConnectionTestState string
 
@@ -61,7 +62,7 @@ func (s *ConnectionTestSession) Snapshot() ConnectionTestSnapshot {
 	}
 }
 
-// Start performs exactly one streaming inference request using the same transport as Chat. It does not
+// Start performs exactly one bounded streaming inference request using the same transport as Chat. It does not
 // modify chat history, persist the credential, retry, or follow redirects.
 func (s *ConnectionTestSession) Start(parent context.Context, endpoint, modelName, apiKey string) error {
 	if s.Active() {
@@ -84,7 +85,7 @@ func (s *ConnectionTestSession) Start(parent context.Context, endpoint, modelNam
 	s.state, s.message = ConnectionTestRunning, "Testing model inference..."
 	go func() {
 		defer client.Close()
-		completion, requestErr := client.Stream(ctx, apiKey, []Message{{Role: "user", Content: connectionTestPrompt}}, func(string) error { return nil })
+		completion, requestErr := client.StreamWithMaxTokens(ctx, apiKey, []Message{{Role: "user", Content: connectionTestPrompt}}, connectionTestMaxTokens, func(string) error { return nil })
 		if requestErr == nil && !connectionTestHasUsableReply(completion.Text) {
 			requestErr = errors.New("model returned an empty inference response")
 		}
