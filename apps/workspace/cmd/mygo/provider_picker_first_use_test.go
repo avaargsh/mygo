@@ -150,7 +150,7 @@ func TestProviderPickerAtDefaultWindow(t *testing.T) {
 		return !ch.connectionTest.Active()
 	})
 	result := ch.connectionTest.Snapshot()
-	if result.State != model.ConnectionTestSucceeded || result.Message != "Model inference succeeded." {
+	if result.State != model.ConnectionTestSucceeded || result.Message != "Last model inference succeeded." {
 		t.Fatalf("explicit inference check failed: %+v", result)
 	}
 	if requests.Load() != 2 || ch.apiKey != "" {
