@@ -111,12 +111,22 @@ func (c *Client) request(ctx context.Context, apiKey string, messages []Message,
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-		return nil, errors.New("model request failed")
+		return nil, modelTransportError(ctx, err, "model request failed")
 	}
 	return resp, nil
+}
+
+// modelTransportError preserves cancellation and timeout identity without
+// returning raw transport errors, which may contain sensitive endpoint details.
+func modelTransportError(ctx context.Context, err error, fallback string) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	var networkError net.Error
+	if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &networkError) && networkError.Timeout()) {
+		return context.DeadlineExceeded
+	}
+	return errors.New(fallback)
 }
 
 func (c *Client) Complete(ctx context.Context, apiKey string, messages []Message) (Completion, error) {
@@ -130,10 +140,7 @@ func (c *Client) Complete(ctx context.Context, apiKey string, messages []Message
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
 	if err != nil {
-		if ctx.Err() != nil {
-			return Completion{}, ctx.Err()
-		}
-		return Completion{}, errors.New("could not read model response")
+		return Completion{}, modelTransportError(ctx, err, "could not read model response")
 	}
 	if len(data) > maxResponseBytes || !utf8.Valid(data) {
 		return Completion{}, errors.New("invalid or oversized model response")
