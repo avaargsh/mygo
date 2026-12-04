@@ -192,6 +192,14 @@ jobs:
             github.com/egoist/mygo/apps/workspace/adapters/model::TestChatArchiveRejectsLinkedWorkspaceFile/restore \
             github.com/egoist/mygo/apps/workspace/adapters/model::TestChatArchiveRejectsLinkedWorkspaceFile/save \
             github.com/egoist/mygo/apps/workspace/adapters/model::TestChatArchiveRejectsNamedPipe \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceChatReleaseMakesCapacityAndKeepsArchive \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceChatReleaseBlocksUnsavedAndMissingArchive \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceChatReleaseChecksAllTabReferencesAndStaleIdentity \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceChatReleaseWaitsForWorkers \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceChatReleaseWaitsForWorkers/generation \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceChatReleaseWaitsForWorkers/probe \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceChatReleaseWaitsForWorkers/discovery \
+            github.com/egoist/mygo/apps/workspace/core::TestContentReleaseInstanceRequiresExactIdentityAndPreservesProvider \
             github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceChatHistoryRecoversClosedArchiveAfterRestart \
             github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceChatHistoryListsOnlySafeNamesAndHandlesStaleFiles \
             github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceChatHistoryPagesWithoutAllocatingSessions \

@@ -638,7 +638,18 @@ The view polls active snapshots at 100 ms intervals, with no direct UI callback
 from the network worker. Closing a tab retains its session. Hidden generation
 can be stopped from the status area; closing the window requests cancellation.
 Chat supports a default conversation and up to 16 independently created
-Chat instances per loaded workspace. Each has its own explicit archive.
+live Chat instances per loaded workspace. Each has its own explicit archive.
+The **Sessions** panel shows named Chat capacity. After closing every tab
+that references a named Chat, use **Release** to free its slot. Only idle,
+empty or fully archived Chats without an unsent draft or attached excerpt
+can be released. Wait for generation, inference test and catalog workers
+to settle. Releasing a conversation revalidates the local archive against
+its current settled turns and model binding; missing, damaged or changed
+archives block release. It clears live connection settings, credentials
+and the transcript in memory without modifying the archive or removing
+settled Run History evidence. It never automatically writes plaintext.
+Use **Chat history** to reopen the same ID and explicitly load its saved
+conversation again; the default Chat is not evicted.
 It is text-only, not a tool-executing Agent. No automatic retries,
 reconnection, keychain integration, or token accounting.
 
@@ -1224,7 +1235,18 @@ The view polls active snapshots at 100 ms intervals, with no direct UI callback
 from the network worker. Closing a tab retains its session. Hidden generation
 can be stopped from the status area; closing the window requests cancellation.
 Chat supports a default conversation and up to 16 independently created
-Chat instances per loaded workspace. Each has its own explicit archive.
+live Chat instances per loaded workspace. Each has its own explicit archive.
+The **Sessions** panel shows named Chat capacity. After closing every tab
+that references a named Chat, use **Release** to free its slot. Only idle,
+empty or fully archived Chats without an unsent draft or attached excerpt
+can be released. Wait for generation, inference test and catalog workers
+to settle. Releasing a conversation revalidates the local archive against
+its current settled turns and model binding; missing, damaged or changed
+archives block release. It clears live connection settings, credentials
+and the transcript in memory without modifying the archive or removing
+settled Run History evidence. It never automatically writes plaintext.
+Use **Chat history** to reopen the same ID and explicitly load its saved
+conversation again; the default Chat is not evicted.
 It is text-only, not a tool-executing Agent. No automatic retries,
 reconnection, keychain integration, or token accounting.
 
@@ -1812,7 +1834,18 @@ The view polls active snapshots at 100 ms intervals, with no direct UI callback
 from the network worker. Closing a tab retains its session. Hidden generation
 can be stopped from the status area; closing the window requests cancellation.
 Chat supports a default conversation and up to 16 independently created
-Chat instances per loaded workspace. Each has its own explicit archive.
+live Chat instances per loaded workspace. Each has its own explicit archive.
+The **Sessions** panel shows named Chat capacity. After closing every tab
+that references a named Chat, use **Release** to free its slot. Only idle,
+empty or fully archived Chats without an unsent draft or attached excerpt
+can be released. Wait for generation, inference test and catalog workers
+to settle. Releasing a conversation revalidates the local archive against
+its current settled turns and model binding; missing, damaged or changed
+archives block release. It clears live connection settings, credentials
+and the transcript in memory without modifying the archive or removing
+settled Run History evidence. It never automatically writes plaintext.
+Use **Chat history** to reopen the same ID and explicitly load its saved
+conversation again; the default Chat is not evicted.
 It is text-only, not a tool-executing Agent. No automatic retries,
 reconnection, keychain integration, or token accounting.
 
