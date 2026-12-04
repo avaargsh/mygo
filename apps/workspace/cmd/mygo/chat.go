@@ -78,7 +78,7 @@ func (s *shell) sendChat(ch *chatViewSession) {
 	if ch.searchExcerpt != nil {
 		excerpt = ch.searchExcerpt.text
 	}
-	run, err := ch.chat.StartRun(context.Background(), stream, ch.apiKey, ch.draft, excerpt, nil)
+	run, err := ch.chat.StartRunWithBudget(&s.modelRequests, context.Background(), stream, ch.apiKey, ch.draft, excerpt, nil)
 	if err != nil {
 		client.Close()
 		s.status = err.Error()
@@ -92,6 +92,19 @@ func (s *shell) sendChat(ch *chatViewSession) {
 	s.status = ""
 }
 
+
+// Keep the user's credential when admission or validation rejects the probe.
+func (s *shell) startModelInferenceTest(ch *chatViewSession) {
+	if s.syncChatCredential(ch) || ch.confirmConnection || ch.chat.Snapshot().Active {
+		return
+	}
+	if err := ch.connectionTest.StartWithBudget(&s.modelRequests, context.Background(), ch.endpoint, ch.modelName, ch.apiKey); err != nil {
+		s.status = "Could not start model inference test: " + err.Error()
+		return
+	}
+	ch.apiKey = ""
+	s.status = ""
+}
 
 // renderModelInferenceTest exposes a separate, explicit readiness check. It
 // sends a fixed non-sensitive prompt and never adds the result to chat history.
@@ -108,18 +121,7 @@ func (s *shell) renderModelInferenceTest(c *ui.Context, ch *chatViewSession) {
 	}
 	ui.Button(c, "Test model inference").
 		Disabled(ch.confirmConnection || strings.TrimSpace(ch.endpoint) == "" || strings.TrimSpace(ch.modelName) == "").
-		OnClick(func() {
-			if s.syncChatCredential(ch) || ch.confirmConnection || ch.chat.Snapshot().Active {
-				return
-			}
-			endpoint, modelName, key := ch.endpoint, ch.modelName, ch.apiKey
-			ch.apiKey = ""
-			if err := ch.connectionTest.Start(context.Background(), endpoint, modelName, key); err != nil {
-				s.status = "Could not start model inference test: " + err.Error()
-				return
-			}
-			s.status = ""
-		})
+		OnClick(func() { s.startModelInferenceTest(ch) })
 	if result.Message != "" {
 		ui.Text(c, result.Message).FontSize(fontSmall)
 	}
