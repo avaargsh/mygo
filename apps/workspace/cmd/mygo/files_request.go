@@ -20,6 +20,7 @@ type filesSession struct {
 	preview     string
 	previewErr  string
 	err         string
+	page        int
 
 	pending  *filesJob
 	draining <-chan struct{}
@@ -102,6 +103,8 @@ func (f *filesSession) collect() {
 			f.clearPreview()
 		}
 		if r.browser != nil {
+			reset := r.root != nil || f.browser == nil || f.browser.Path() != r.browser.Path()
+			f.page = filesPageAfterListing(f.page, len(r.browser.Entries()), reset)
 			f.browser = r.browser
 		}
 		if r.previewName != "" {
@@ -146,6 +149,7 @@ func (f *filesSession) close() error {
 		}
 	}
 	f.root, f.browser, f.label = nil, nil, ""
+	f.page = 0
 	f.clearPreview()
 	f.err = ""
 	return nil

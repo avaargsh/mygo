@@ -123,6 +123,10 @@ jobs:
             github.com/egoist/mygo/apps/workspace/cmd/mygo::TestFilesGrantFailurePreservesPreviousAndSuccessfulReplacementClosesIt \
             github.com/egoist/mygo/apps/workspace/cmd/mygo::TestFilesCancelDiscardsQueuedGrantAndRetainsAdmissionUntilCleanup \
             github.com/egoist/mygo/apps/workspace/cmd/mygo::TestFilesRevocationWhilePreviewPending \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestFilesPageBoundaries \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestFilesPageAfterListing \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestFilesAsyncPaginationUI \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestFilesPaginationCanceledNavigationAndRevoke \
             github.com/egoist/mygo/apps/workspace/core::TestWorkspacePrivateFilesRejectLinks \
             github.com/egoist/mygo/apps/workspace/core::TestWorkspacePrivateFilesRejectLinks/state.json/existing \
             github.com/egoist/mygo/apps/workspace/core::TestWorkspacePrivateFilesRejectLinks/state.json/dangling \

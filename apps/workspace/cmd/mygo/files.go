@@ -1,6 +1,8 @@
 package main
 
 import (
+	"fmt"
+
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/apps/workspace/core"
 	"github.com/egoist/mygo/ui"
@@ -96,9 +98,28 @@ func (s *shell) renderFiles(c *ui.Context, f *filesSession) {
 		ui.Button(c, "Parent folder").Disabled(b.Path() == ".").OnClick(func() { f.navigate(s.filesWake(), (*core.FileBrowser).Up) })
 		ui.Button(c, "Refresh files").OnClick(func() { f.navigate(s.filesWake(), (*core.FileBrowser).Refresh) })
 	})
+	entries := b.Entries()
+	page, start, end := filesPageBounds(f.page, len(entries))
+	rangeLabel := "Files 0 of 0"
+	if len(entries) > 0 {
+		rangeLabel = fmt.Sprintf("Files %d–%d of %d", start+1, end, len(entries))
+	}
+	ui.Row(c).Gap(spaceControl).Wrap().Children(func() {
+		ui.Button(c, "Previous files page").Disabled(page == 0).OnClick(func() {
+			if !f.busy() && f.browser == b && page > 0 {
+				f.page = page - 1
+			}
+		})
+		ui.Text(c, rangeLabel)
+		ui.Button(c, "Next files page").Disabled(end >= len(entries)).OnClick(func() {
+			if !f.busy() && f.browser == b && end < len(entries) {
+				f.page = page + 1
+			}
+		})
+	})
 	ui.Scroll(c).Grow(1).Children(func() {
 		ui.Column(c).Gap(4).Children(func() {
-			for _, entry := range b.Entries() {
+			for _, entry := range entries[start:end] {
 				ui.Row(c.Key(entry.Name)).Children(func() {
 					if entry.Directory {
 						ui.Button(c, "Folder: "+entry.Name).OnClick(func() { f.navigate(s.filesWake(), func(b *core.FileBrowser) error { return b.Enter(entry.Name) }) })
