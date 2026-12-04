@@ -142,7 +142,10 @@ func (c *Client) stream(ctx context.Context, apiKey string, messages []Message, 
 	if err := ctx.Err(); err != nil {
 		return Completion{}, err
 	}
-	if scanner.Err() != nil || limited.N <= 0 {
+	if err := scanner.Err(); err != nil {
+		return Completion{}, modelTransportError(ctx, err, "could not read bounded model stream")
+	}
+	if limited.N <= 0 {
 		return Completion{}, errors.New("could not read bounded model stream")
 	}
 	return Completion{}, errors.New("model stream ended before completion")
