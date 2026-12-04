@@ -87,3 +87,24 @@ func TestSelectProviderRejectsBoundAndRunningChat(t *testing.T) {
 		t.Fatal("existing history changed model")
 	}
 }
+
+// A request action may arrive before the next render after an endpoint edit.
+func TestSendChatRejectsCredentialFromPreviousBinding(t *testing.T) {
+	ch := &chatViewSession{
+		endpoint:  "https://old.invalid/v1/chat/completions",
+		modelName: "old",
+		draft:     "keep draft",
+	}
+	s := &shell{}
+	s.syncChatCredential(ch)
+	ch.apiKey = "old-key"
+	ch.endpoint = "https://new.invalid/v1/chat/completions"
+	s.sendChat(ch)
+	if ch.apiKey != "" || ch.draft != "keep draft" || ch.chat.Snapshot().Active ||
+		len(ch.chat.Snapshot().Turns) != 0 || ch.boundEndpoint != "" {
+		t.Fatal("changed binding accepted a stale credential or modified the conversation")
+	}
+	if s.status != "Model connection changed; re-enter its API key if required" {
+		t.Fatal("missing explicit credential re-entry guidance")
+	}
+}
