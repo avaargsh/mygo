@@ -335,8 +335,14 @@ The note is stored as UTF-8 in notes.md next to state.json (1 MiB maximum).
 Layout saving and note saving are independent. Closing and reopening the
 Notes tab in the same process retains unsaved edits; the status area offers
 Save note changes even when its tab is closed. Closing the window checks
-unsaved layout and note edits in every loaded workspace. Choose **Save and
-Close**, **Close Without Saving**, or **Cancel**; a failed save prevents
+unsaved layout, note edits, and unsaved Chat content in every loaded workspace,
+including closed tabs and hidden workspaces. Choose **Save and Close**,
+**Close Without Saving**, or **Cancel** for layout and notes. If Chat has
+unsent input, an attached excerpt, unarchived turns, or an active generation,
+the dialog explicitly identifies Chat loss and defaults to Cancel. Saving
+layout and notes never saves a Chat archive; cancel and use Chat's explicit
+archive confirmation to retain the conversation. Credentials, unsent drafts
+and excerpts are never archived. A failed layout or note save prevents
 closing. OS session shutdown is not cancelable. Unsaved drafts are not
 automatically recovered after process exit. On restart saved notes are read
 when their session is opened or restored. Invalid note data
@@ -902,8 +908,14 @@ The note is stored as UTF-8 in notes.md next to state.json (1 MiB maximum).
 Layout saving and note saving are independent. Closing and reopening the
 Notes tab in the same process retains unsaved edits; the status area offers
 Save note changes even when its tab is closed. Closing the window checks
-unsaved layout and note edits in every loaded workspace. Choose **Save and
-Close**, **Close Without Saving**, or **Cancel**; a failed save prevents
+unsaved layout, note edits, and unsaved Chat content in every loaded workspace,
+including closed tabs and hidden workspaces. Choose **Save and Close**,
+**Close Without Saving**, or **Cancel** for layout and notes. If Chat has
+unsent input, an attached excerpt, unarchived turns, or an active generation,
+the dialog explicitly identifies Chat loss and defaults to Cancel. Saving
+layout and notes never saves a Chat archive; cancel and use Chat's explicit
+archive confirmation to retain the conversation. Credentials, unsent drafts
+and excerpts are never archived. A failed layout or note save prevents
 closing. OS session shutdown is not cancelable. Unsaved drafts are not
 automatically recovered after process exit. On restart saved notes are read
 when their session is opened or restored. Invalid note data
@@ -1471,8 +1483,14 @@ The note is stored as UTF-8 in notes.md next to state.json (1 MiB maximum).
 Layout saving and note saving are independent. Closing and reopening the
 Notes tab in the same process retains unsaved edits; the status area offers
 Save note changes even when its tab is closed. Closing the window checks
-unsaved layout and note edits in every loaded workspace. Choose **Save and
-Close**, **Close Without Saving**, or **Cancel**; a failed save prevents
+unsaved layout, note edits, and unsaved Chat content in every loaded workspace,
+including closed tabs and hidden workspaces. Choose **Save and Close**,
+**Close Without Saving**, or **Cancel** for layout and notes. If Chat has
+unsent input, an attached excerpt, unarchived turns, or an active generation,
+the dialog explicitly identifies Chat loss and defaults to Cancel. Saving
+layout and notes never saves a Chat archive; cancel and use Chat's explicit
+archive confirmation to retain the conversation. Credentials, unsent drafts
+and excerpts are never archived. A failed layout or note save prevents
 closing. OS session shutdown is not cancelable. Unsaved drafts are not
 automatically recovered after process exit. On restart saved notes are read
 when their session is opened or restored. Invalid note data

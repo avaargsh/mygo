@@ -24,6 +24,7 @@ type chatViewSession struct {
 	boundEndpoint     string
 	boundModel        string
 	archiveConfirm    bool
+	archivedTurns     int // turn count of the last successful explicit save or load; reset on Clear
 	confirmConnection bool
 	searchExcerpt     *chatSearchExcerpt
 	searchExcerptOpen bool
@@ -164,6 +165,7 @@ func (s *shell) clearChat(ch *chatViewSession) {
 		return
 	}
 	ch.boundEndpoint, ch.boundModel, ch.apiKey = "", "", ""
+	ch.archivedTurns = 0
 	ch.connectionTest.Invalidate()
 	ch.draft = ""
 	ch.searchExcerpt, ch.searchExcerptOpen = nil, false
@@ -293,6 +295,7 @@ func (s *shell) saveChatArchive(ch *chatViewSession) {
 		s.status = "Chat archive save failed: " + err.Error()
 		return
 	}
+	ch.archivedTurns = len(ch.chat.Snapshot().Turns)
 	s.status = "Chat archive saved locally"
 }
 
@@ -312,6 +315,7 @@ func (s *shell) loadChatArchive(ch *chatViewSession) {
 	ch.credentialBinding.Observe(ch.endpoint, ch.modelName, &ch.apiKey)
 	ch.boundEndpoint, ch.boundModel = endpoint, modelName
 	ch.archiveConfirm, ch.confirmConnection = false, true
+	ch.archivedTurns = len(ch.chat.Snapshot().Turns)
 	s.status = "Chat archive loaded; confirm the model connection before sending"
 }
 

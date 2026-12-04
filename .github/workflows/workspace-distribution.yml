@@ -156,6 +156,13 @@ jobs:
             github.com/egoist/mygo/apps/workspace/cmd/mygo::TestFilesSplitPaneNavigationPreviewAndRevoke \
             github.com/egoist/mygo/apps/workspace/cmd/mygo::TestFilesSplitPaneNavigationPreviewAndRevoke/Split_right \
             github.com/egoist/mygo/apps/workspace/cmd/mygo::TestFilesSplitPaneNavigationPreviewAndRevoke/Split_down \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceCloseProtectsChatOnly \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceCloseProtectsChatOnly/draft \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceCloseProtectsChatOnly/excerpt \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceCloseProtectsChatOnly/conversation \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceCloseProtectsChatOnly/active \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceCloseChatArchiveTracksExplicitSaveAndLoad \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceCloseMixedAndHiddenChat \
             github.com/egoist/mygo/apps/workspace/cmd/mygo::TestFilesPaginationCanceledNavigationAndRevoke \
             github.com/egoist/mygo/apps/workspace/core::TestWorkspacePrivateFilesRejectLinks \
             github.com/egoist/mygo/apps/workspace/core::TestWorkspacePrivateFilesRejectLinks/state.json/existing \
