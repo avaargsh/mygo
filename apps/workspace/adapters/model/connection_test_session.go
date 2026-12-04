@@ -119,7 +119,7 @@ func (s *ConnectionTestSession) Poll(endpoint, modelName string) {
 			case result.err != nil:
 				s.state, s.message = ConnectionTestFailed, connectionTestFailureMessage(result.err)
 			default:
-				s.state, s.message = ConnectionTestSucceeded, "Model inference succeeded."
+				s.state, s.message = ConnectionTestSucceeded, "Last model inference succeeded."
 			}
 		}
 		s.pending.cancel()
