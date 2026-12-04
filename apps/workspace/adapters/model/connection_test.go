@@ -71,7 +71,7 @@ func TestConnectionTestSessionRequiresExplicitInferenceAndDoesNotRetainCredentia
 		t.Fatalf("unexpected running state: %+v", got)
 	}
 	got := pollConnectionTest(t, &session, endpoint, "local-model")
-	if got.State != ConnectionTestSucceeded || got.Message != "Model inference succeeded." {
+	if got.State != ConnectionTestSucceeded || got.Message != "Last model inference succeeded." {
 		t.Fatalf("unexpected success state: %+v", got)
 	}
 	if requests.Load() != 1 {
