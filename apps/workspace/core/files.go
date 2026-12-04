@@ -2,7 +2,6 @@ package core
 
 import (
 	"errors"
-	"io"
 	"io/fs"
 	"os"
 	"path"
@@ -89,18 +88,7 @@ func (b *FileBrowser) ReadFile(name string, maxBytes int64) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer file.Close()
-	if info.Size() < 0 || info.Size() > maxBytes {
-		return nil, errors.New("file exceeds preview size limit")
-	}
-	data, err := io.ReadAll(io.LimitReader(file, maxBytes+1))
-	if err != nil {
-		return nil, err
-	}
-	if int64(len(data)) > maxBytes {
-		return nil, errors.New("file exceeds preview size limit")
-	}
-	return data, nil
+	return readFilePreview(file, info, maxBytes)
 }
 func (b *FileBrowser) load(p string) error {
 	file, _, err := b.openChecked(p, true)

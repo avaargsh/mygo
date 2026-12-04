@@ -117,6 +117,11 @@ jobs:
             github.com/egoist/mygo/apps/workspace/core::TestDirectorySnapshotFailureAtomicity/close \
             github.com/egoist/mygo/apps/workspace/core::TestDirectorySnapshotBoundaries \
             github.com/egoist/mygo/apps/workspace/core::TestDirectorySnapshotUnsupportedReader \
+            github.com/egoist/mygo/apps/workspace/core::TestFilePreviewCloseFailure \
+            github.com/egoist/mygo/apps/workspace/core::TestFilePreviewCloseFailure/success \
+            github.com/egoist/mygo/apps/workspace/core::TestFilePreviewCloseFailure/close \
+            github.com/egoist/mygo/apps/workspace/core::TestFilePreviewCloseFailure/read-and-close \
+            github.com/egoist/mygo/apps/workspace/core::TestFilePreviewCloseFailure/limit-and-close \
             github.com/egoist/mygo/apps/workspace/cmd/mygo::TestFilesViewRejectsStaleLinkAndRecovers \
             github.com/egoist/mygo/apps/workspace/cmd/mygo::TestFilesNavigationKeepsUIResponsiveAndDiscardsCanceledResult \
             github.com/egoist/mygo/apps/workspace/cmd/mygo::TestFilesHiddenPendingGrantCanBeRevoked \
