@@ -163,5 +163,21 @@ func TestProviderPickerAtDefaultWindow(t *testing.T) {
 	if err != nil || strings.Contains(string(raw), inferenceKey) {
 		t.Fatal("inference credential was persisted")
 	}
+	// Reselecting the same saved profile must forget earlier readiness evidence.
+	click("Model providers")
+	click("Use profile")
+	tt.Frame()
+	if ch.connectionTest.Snapshot().State != model.ConnectionTestIdle || ch.apiKey != "" {
+		t.Fatal("same-profile re-selection retained readiness or credential")
+	}
+	typeField("API key (optional; cleared on send or test)", "stale-fixture-key")
+	oldModel := ch.modelName
+	typeField("Model name", "-changed")
+	if ch.modelName == oldModel || ch.apiKey != "" {
+		t.Fatal("manual model edit failed to clear the unsent credential")
+	}
+	if requests.Load() != 2 {
+		t.Fatal("profile re-selection or model edit issued a network request")
+	}
 	t.Log("PASS default 1000x680: discovery, failed-save recovery, explicit use and explicit inference check; loopback HTTP fixture")
 }
