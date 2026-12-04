@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"time"
 )
 
 // A connection test is an explicit, isolated inference request. It is not a
@@ -11,21 +12,28 @@ import (
 const connectionTestPrompt = "Reply with exactly OK."
 const connectionTestMaxTokens = 8
 
+// ConnectionTestFreshness limits how long a successful probe is shown as recent.
+// It does not authorize requests or assert that the server is still available.
+const ConnectionTestFreshness = 5 * time.Minute
+
 type ConnectionTestState string
 
 const (
 	ConnectionTestIdle      ConnectionTestState = "idle"
 	ConnectionTestRunning   ConnectionTestState = "running"
 	ConnectionTestSucceeded ConnectionTestState = "succeeded"
+	ConnectionTestStale     ConnectionTestState = "stale"
 	ConnectionTestCanceled  ConnectionTestState = "canceled"
 	ConnectionTestFailed    ConnectionTestState = "failed"
 )
 
 type ConnectionTestSnapshot struct {
-	State    ConnectionTestState
-	Endpoint string
-	Model    string
-	Message  string
+	State     ConnectionTestState
+	Endpoint  string
+	Model     string
+	Message   string
+	CheckedAt time.Time
+	Duration  time.Duration
 }
 
 // ConnectionTestSession is owned by one UI thread. Poll never blocks. A
@@ -33,11 +41,13 @@ type ConnectionTestSnapshot struct {
 // preventing overlapping probes and stale results from replacing a newer
 // binding. Credentials are captured only by the in-flight request goroutine.
 type ConnectionTestSession struct {
-	pending  *connectionTestJob
-	endpoint string
-	model    string
-	state    ConnectionTestState
-	message  string
+	pending   *connectionTestJob
+	endpoint  string
+	model     string
+	state     ConnectionTestState
+	message   string
+	checkedAt time.Time
+	duration  time.Duration
 }
 
 type connectionTestJob struct {
@@ -47,18 +57,28 @@ type connectionTestJob struct {
 }
 
 type connectionTestOutcome struct {
-	err error
+	err       error
+	checkedAt time.Time
+	duration  time.Duration
 }
 
 func (s *ConnectionTestSession) Active() bool { return s.pending != nil }
 
 func (s *ConnectionTestSession) Snapshot() ConnectionTestSnapshot {
-	state := s.state
+	return s.snapshotAt(time.Now())
+}
+
+func (s *ConnectionTestSession) snapshotAt(now time.Time) ConnectionTestSnapshot {
+	state, message := s.state, s.message
 	if state == "" {
 		state = ConnectionTestIdle
 	}
+	if state == ConnectionTestSucceeded && !s.checkedAt.IsZero() && !now.Before(s.checkedAt.Add(ConnectionTestFreshness)) {
+		state, message = ConnectionTestStale, "Last model inference test expired; test again if needed."
+	}
 	return ConnectionTestSnapshot{
-		State: state, Endpoint: s.endpoint, Model: s.model, Message: s.message,
+		State: state, Endpoint: s.endpoint, Model: s.model, Message: message,
+		CheckedAt: s.checkedAt, Duration: s.duration,
 	}
 }
 
@@ -83,6 +103,8 @@ func (s *ConnectionTestSession) Start(parent context.Context, endpoint, modelNam
 	s.pending = job
 	s.endpoint, s.model = endpoint, modelName
 	s.state, s.message = ConnectionTestRunning, "Testing model inference..."
+	s.checkedAt, s.duration = time.Time{}, 0
+	startedAt := time.Now()
 	go func() {
 		defer client.Close()
 		completion, requestErr := client.StreamWithMaxTokens(ctx, apiKey, []Message{{Role: "user", Content: connectionTestPrompt}}, connectionTestMaxTokens, func(string) error { return nil })
@@ -93,7 +115,8 @@ func (s *ConnectionTestSession) Start(parent context.Context, endpoint, modelNam
 		}
 		// Only the error outcome is retained. Generated text is not displayed,
 		// archived, or added to the user's conversation.
-		job.done <- connectionTestOutcome{err: requestErr}
+		checkedAt := time.Now()
+		job.done <- connectionTestOutcome{err: requestErr, checkedAt: checkedAt, duration: checkedAt.Sub(startedAt)}
 	}()
 	return nil
 }
@@ -114,8 +137,10 @@ func (s *ConnectionTestSession) Poll(endpoint, modelName string) {
 			case errors.Is(result.err, context.Canceled):
 				s.state, s.message = ConnectionTestCanceled, "Connection test canceled."
 			case result.err != nil:
+				s.checkedAt, s.duration = result.checkedAt, result.duration
 				s.state, s.message = ConnectionTestFailed, connectionTestFailureMessage(result.err)
 			default:
+				s.checkedAt, s.duration = result.checkedAt, result.duration
 				s.state, s.message = ConnectionTestSucceeded, "Last model inference succeeded."
 			}
 		}
@@ -130,6 +155,7 @@ func (s *ConnectionTestSession) Poll(endpoint, modelName string) {
 func (s *ConnectionTestSession) Invalidate() {
 	s.endpoint, s.model = "", ""
 	s.state, s.message = ConnectionTestIdle, ""
+	s.checkedAt, s.duration = time.Time{}, 0
 	if s.pending != nil {
 		s.pending.discarded = true
 		s.pending.cancel()
