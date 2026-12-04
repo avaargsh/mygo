@@ -277,3 +277,153 @@ jobs:
             apps/workspace/cmd/mygo/dist/linux-amd64/GO-BUILD-INFO.txt
             apps/workspace/cmd/mygo/dist/linux-amd64/PREVIEW-PROVENANCE.txt
           if-no-files-found: error
+real-model-linux-amd64:
+    name: Real XERJ + llama.cpp + Qwen inference (manual)
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fix/workspace-model-endpoint-port'
+    needs: linux-amd64
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      GOTOOLCHAIN: local
+      XERJ_DISABLE_FEEDBACK: 'true'
+      HF_HUB_DISABLE_TELEMETRY: '1'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify exact candidate
+        env:
+          EXPECTED_SHA: ${{ github.sha }}
+          EXPECTED_REF: refs/heads/fix/workspace-model-endpoint-port
+        run: |
+          set -eu
+          test "$GITHUB_REF" = "$EXPECTED_REF"
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          printf 'commit=%s\ntree=%s\n' "$EXPECTED_SHA" "$(git rev-parse 'HEAD^{tree}')"
+          mkdir -p "$RUNNER_TEMP/mygo-real-model-evidence"
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.27.4'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - name: Prepare toolchain and native runtime
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ca-certificates curl python3 libwebkit2gtk-4.1-0 \
+            libayatana-appindicator3-1 libgl1 libglx-mesa0 libegl-mesa0
+          bun install --frozen-lockfile
+          bun run build
+          go mod download
+          go mod verify
+          test "$(go env GOVERSION)" = go1.27.4
+      - name: Download and verify pinned real-model fixtures
+        id: fixtures
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/mygo-real-model"
+          evidence="$RUNNER_TEMP/mygo-real-model-evidence"
+          mkdir -p "$work/llama" "$evidence"
+          xerj_archive=xerj-1.0.0-rc.103-x86_64-unknown-linux-musl.tar.gz
+          llama_archive=llama-b12909-bin-ubuntu-x64.tar.gz
+          curl -fL --retry 5 --retry-all-errors --retry-delay 3 \
+            --connect-timeout 30 --max-time 600 \
+            "https://github.com/xerj-org/xerj/releases/download/v1.0.0-rc.103/$xerj_archive" \
+            -o "$work/$xerj_archive"
+          printf '%s  %s\n' \
+            cfb2b680ef0f8528c873a5056d4e1e6842b0a53b30d3ee5282dc7cb6d9dbe78b \
+            "$work/$xerj_archive" | sha256sum -c -
+          mapfile -t xerj_entries < <(tar -tzf "$work/$xerj_archive" | grep -Ex '(\./)?([^/]+/)?xerj' || true)
+          test "${#xerj_entries[@]}" -eq 1
+          tar -xOzf "$work/$xerj_archive" "${xerj_entries[0]}" > "$work/xerj"
+          chmod 700 "$work/xerj"
+          printf '%s  %s\n' \
+            925eb8ea41c37e26a69b60e862c1cb20476de730015a1defef0795e2da9b80e2 \
+            "$work/xerj" | sha256sum -c -
+          curl -fL --retry 5 --retry-all-errors --retry-delay 3 \
+            --connect-timeout 30 --max-time 600 \
+            "https://github.com/ggml-org/llama.cpp/releases/download/b12909/$llama_archive" \
+            -o "$work/$llama_archive"
+          printf '%s  %s\n' \
+            ccccd27421ff50287d7cccc4a6e333f519693cbe5077f2c6af333fc562b7457d \
+            "$work/$llama_archive" | sha256sum -c -
+          if tar -tzf "$work/$llama_archive" | grep -Eq '(^/|(^|/)\.\.(/|$))'; then
+            echo 'Unsafe path in pinned llama.cpp archive' >&2
+            exit 1
+          fi
+          tar -xzf "$work/$llama_archive" -C "$work/llama" --no-same-owner --no-same-permissions
+          mapfile -t llama_bins < <(find "$work/llama" -type f -name llama-server -print)
+          test "${#llama_bins[@]}" -eq 1
+          llama="${llama_bins[0]}"
+          chmod 700 "$llama"
+          printf '%s  %s\n' \
+            412a1711a9d50284dd4fd36a699ea52932e90bf4d5d9a8dd60dd38c1e10202ec \
+            "$llama" | sha256sum -c -
+          llama_dir=$(dirname "$llama")
+          lib_dirs=$(find "$work/llama" -type f -name 'lib*.so*' -printf '%h\n' | sort -u | paste -sd: -)
+          export LD_LIBRARY_PATH="$llama_dir${lib_dirs:+:$lib_dirs}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          ldd "$llama" | tee "$evidence/llama-ldd.txt"
+          if grep -q 'not found' "$evidence/llama-ldd.txt"; then
+            echo 'Unresolved llama.cpp shared library dependency' >&2
+            exit 1
+          fi
+          "$work/xerj" --version
+          "$llama" --version
+          model=qwen2.5-0.5b-instruct-q4_0.gguf
+          curl -fL --retry 5 --retry-all-errors --retry-delay 3 \
+            --connect-timeout 30 --max-time 1800 \
+            "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/9217f5db79a29953eb74d5343926648285ec7e67/$model?download=true" \
+            -o "$work/$model"
+          printf '%s  %s\n' \
+            7671c0c304e6ce5a7fc577bcb12aba01e2c155cc2efd29b2213c95b18edaf6ed \
+            "$work/$model" | sha256sum -c -
+          sha256sum "$work/xerj" "$llama" "$work/$model" > "$evidence/fixture-sha256.txt"
+          {
+            printf 'xerj_release_archive_sha256=%s\n' cfb2b680ef0f8528c873a5056d4e1e6842b0a53b30d3ee5282dc7cb6d9dbe78b
+            printf 'llama_cpp_release_archive_sha256=%s\n' ccccd27421ff50287d7cccc4a6e333f519693cbe5077f2c6af333fc562b7457d
+            printf 'qwen_repository_revision=%s\n' 9217f5db79a29953eb74d5343926648285ec7e67
+          } > "$evidence/fixture-provenance.txt"
+      - name: Run real Search to Chat to archive inference
+        id: real_model
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/mygo-real-model"
+          evidence="$RUNNER_TEMP/mygo-real-model-evidence"
+          mapfile -t llama_bins < <(find "$work/llama" -type f -name llama-server -print)
+          test "${#llama_bins[@]}" -eq 1
+          llama="${llama_bins[0]}"
+          llama_dir=$(dirname "$llama")
+          lib_dirs=$(find "$work/llama" -type f -name 'lib*.so*' -printf '%h\n' | sort -u | paste -sd: -)
+          export LD_LIBRARY_PATH="$llama_dir${lib_dirs:+:$lib_dirs}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          set -o pipefail
+          bash apps/workspace/smoke-search-model-linux.sh \
+            "$work/xerj" "$llama" "$work/qwen2.5-0.5b-instruct-q4_0.gguf" \
+            2>&1 | tee "$evidence/real-model-smoke.log"
+      - name: Record exact run provenance
+        if: always()
+        run: |
+          set -eu
+          evidence="$RUNNER_TEMP/mygo-real-model-evidence"
+          mkdir -p "$evidence"
+          {
+            printf 'commit=%s\n' "$GITHUB_SHA"
+            printf 'tree=%s\n' "$(git rev-parse 'HEAD^{tree}' 2>/dev/null || echo unavailable)"
+            printf 'ref=%s\nevent=%s\nrun_id=%s\nrun_attempt=%s\n' \
+              "$GITHUB_REF" "$GITHUB_EVENT_NAME" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+            printf 'go=%s\nos=%s\narch=%s\ncpus=%s\n' \
+              "$(go version 2>/dev/null || echo unavailable)" "$(uname -s)" "$(uname -m)" "$(nproc)"
+            awk '/MemTotal/ { print "mem_total_kib=" $2 }' /proc/meminfo 2>/dev/null || true
+            printf 'real_model_step_outcome=%s\n' '${{ steps.real_model.outcome }}'
+            printf 'fixture_step_outcome=%s\n' '${{ steps.fixtures.outcome }}'
+          } > "$evidence/run-provenance.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mygo-real-model-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/mygo-real-model-evidence/
+          if-no-files-found: warn
+          retention-days: 7
