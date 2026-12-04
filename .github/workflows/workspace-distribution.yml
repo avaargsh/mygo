@@ -108,7 +108,9 @@ jobs:
             github.com/egoist/mygo/apps/workspace/core::TestFilesRejectReplacementDuringOpen/file-fifo \
             github.com/egoist/mygo/apps/workspace/core::TestFilesRejectReplacementDuringOpen/directory-fifo \
             github.com/egoist/mygo/apps/workspace/core::TestFilesRejectReplacementDuringOpen/file-link \
+            github.com/egoist/mygo/apps/workspace/core::TestFilesRejectReplacementDuringOpen/file-link-outside-root \
             github.com/egoist/mygo/apps/workspace/core::TestFilesRejectReplacementDuringOpen/file-replaced \
+            github.com/egoist/mygo/apps/workspace/core::TestFilesRejectSymlinkObservedAfterOpen \
             github.com/egoist/mygo/apps/workspace/core::TestFilesListingLimitPreservesSnapshot \
             github.com/egoist/mygo/apps/workspace/core::TestDirectorySnapshotFailureAtomicity \
             github.com/egoist/mygo/apps/workspace/core::TestDirectorySnapshotFailureAtomicity/no-progress \
