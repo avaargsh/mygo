@@ -36,6 +36,7 @@ type ChatSnapshot struct {
 	Active bool
 	// FailureHint describes only the latest live failed generation. It is not archived.
 	FailureHint string
+	Failure     ProviderFailure
 }
 
 type StreamFunc func(context.Context, string, []Message, func(string) error) (Completion, error)
@@ -49,6 +50,7 @@ type ChatSession struct {
 	turns       []ChatTurn
 	active      *ChatRun
 	failureHint string
+	failure     ProviderFailure
 }
 
 // ChatRun identifies one accepted generation. Its outcome survives clearing
@@ -57,13 +59,20 @@ type ChatRun struct {
 	session *ChatSession
 	cancel  context.CancelFunc
 	done    chan struct{}
-	state   ChatState // guarded by session.mu
+	state   ChatState       // guarded by session.mu
+	failure ProviderFailure // guarded by session.mu
 }
 
 func (r *ChatRun) State() ChatState {
 	r.session.mu.Lock()
 	defer r.session.mu.Unlock()
 	return r.state
+}
+
+func (r *ChatRun) Failure() ProviderFailure {
+	r.session.mu.Lock()
+	defer r.session.mu.Unlock()
+	return r.failure
 }
 
 // Cancel requests stop only if this generation is still running.
@@ -76,7 +85,7 @@ func (r *ChatRun) Cancel() bool {
 func (s *ChatSession) Snapshot() ChatSnapshot {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return ChatSnapshot{Turns: append([]ChatTurn(nil), s.turns...), Active: s.active != nil, FailureHint: s.failureHint}
+	return ChatSnapshot{Turns: append([]ChatTurn(nil), s.turns...), Active: s.active != nil, FailureHint: s.failureHint, Failure: s.failure}
 }
 
 // Start adds one user turn and starts one worker. Only completed prior turns
@@ -139,6 +148,7 @@ func (s *ChatSession) StartRun(parent context.Context, stream StreamFunc, key, p
 	run := &ChatRun{session: s, cancel: cancel, done: make(chan struct{}), state: ChatRunning}
 	s.active = run
 	s.failureHint = ""
+	s.failure = ProviderFailure{}
 	index := len(s.turns)
 	s.turns = append(s.turns, ChatTurn{User: prompt, State: ChatRunning})
 	go s.generate(ctx, run, stream, key, messages, index, notify)
@@ -191,6 +201,12 @@ func (s *ChatSession) generate(ctx context.Context, run *ChatRun, stream StreamF
 	}
 	if turn.State == ChatFailed {
 		s.failureHint = chatFailureHint(err)
+		if rejected != nil || err == nil {
+			s.failure = ProviderFailure{Kind: FailureProtocol}
+		} else {
+			s.failure = ClassifyProviderFailure(err)
+		}
+		run.failure = s.failure
 	}
 	run.state = turn.State
 	run.cancel = nil
@@ -226,6 +242,7 @@ func (s *ChatSession) Clear() error {
 	}
 	s.turns = nil
 	s.failureHint = ""
+	s.failure = ProviderFailure{}
 	return nil
 }
 
