@@ -96,6 +96,9 @@ func (s *shell) sendChat(ch *chatViewSession) {
 // renderModelInferenceTest exposes a separate, explicit readiness check. It
 // sends a fixed non-sensitive prompt and never adds the result to chat history.
 func (s *shell) renderModelInferenceTest(c *ui.Context, ch *chatViewSession) {
+	// Chat can finish between the frame's initial poll and its chat snapshot.
+	// Consume the terminal outcome before showing readiness in the idle UI.
+	ch.connectionTest.Poll(ch.endpoint, ch.modelName)
 	result := ch.connectionTest.Snapshot()
 	ui.Text(c, "Test sends one separate short prompt with an 8-token output cap; it does not enter chat history and may consume provider quota or incur charges.").FontSize(fontSmall)
 	if ch.connectionTest.Active() {
