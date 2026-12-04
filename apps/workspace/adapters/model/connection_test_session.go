@@ -83,8 +83,8 @@ func (s *ConnectionTestSession) Start(parent context.Context, endpoint, modelNam
 	s.endpoint, s.model = endpoint, modelName
 	s.state, s.message = ConnectionTestRunning, "Testing model inference..."
 	go func() {
+		defer client.Close()
 		completion, requestErr := client.Stream(ctx, apiKey, []Message{{Role: "user", Content: connectionTestPrompt}}, func(string) error { return nil })
-		client.Close()
 		if requestErr == nil && !connectionTestHasUsableReply(completion.Text) {
 			requestErr = errors.New("model returned an empty inference response")
 		}
