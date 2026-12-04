@@ -219,6 +219,9 @@ jobs:
             github.com/egoist/mygo/apps/workspace/adapters/model::TestInvalidCredentialRejectedBeforeAdmission/oversized \
             github.com/egoist/mygo/apps/workspace/adapters/model::TestRequestBudgetRejectsNilChatContext \
             github.com/egoist/mygo/apps/workspace/adapters/model::TestRequestBudgetSharedAcrossChatAndProbe \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceHomeFirstChatAndRestore \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceHomeActionsRespectPaneAndExistingChat \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceHomeLocalActionsRemainExplicit \
             github.com/egoist/mygo/apps/workspace/cmd/mygo::TestProviderPickerAtDefaultWindow \
             github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceChatUsesOnlySelectedSearchExcerpt \
             github.com/egoist/mygo/apps/workspace/cmd/mygo::TestChatSplitPaneControlsAndTranscript \

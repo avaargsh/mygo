@@ -72,8 +72,9 @@ It is not evidence of a published installer or successful native UI acceptance.
   server listening on port 8000, the endpoint is
   `http://127.0.0.1:8000/v1/chat/completions`. Substitute the actual port
   and path. Remote endpoints require HTTPS; MyGo does not start the server.
-- Open Chat, choose **Model providers**, enter a profile ID, display name
-  and the full chat completions endpoint. **Discover models** explicitly
+- On Home, choose **Open model chat** (or open Chat from Explorer). Enter
+  an endpoint and model directly, or choose **Model providers**, enter a
+  profile ID, display name and the full chat completions endpoint. **Discover models** explicitly
   sends one catalog request to the sibling models endpoint; use its separate
   optional password field. Filter and select a model, or enter its exact
   name manually if the server does not support catalog discovery.
@@ -97,8 +98,10 @@ It is not evidence of a published installer or successful native UI acceptance.
   archive confirmation. The previous prompt is restored without sending a
   request; newly entered credentials are kept and old credentials or excerpts
   are never restored. Review the draft and explicitly send it.
-- Save the chat archive explicitly, clear the conversation, then load the
-  archive and confirm the restored model before sending a follow-up.
+- Save the chat archive explicitly. After closing its tab and restarting with
+  the saved layout, use Home's **Browse saved chats**, open the saved Chat,
+  explicitly load its archive and confirm the restored model before sending
+  a follow-up.
   Saving and restoring must not issue network requests. Profiles and
   archives are local plaintext; credentials are not stored in them.
   Do not include secrets in profile fields or chat content. Chat archives must be

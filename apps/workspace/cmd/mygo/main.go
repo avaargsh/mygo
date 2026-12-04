@@ -203,8 +203,7 @@ func (s *shell) renderContent(c *ui.Context, snapshot core.WorkspaceSnapshot, pa
 	}
 	switch session.ProviderID {
 	case "home":
-		ui.Text(c, "Your Personal AI Workspace").FontSize(24).Bold()
-		ui.Text(c, "Open Runtime info to inspect this running application.")
+		s.renderHome(c, paneID)
 	case "system":
 		if system, ok := session.Value.(*systemSession); ok && system != nil {
 			s.renderSystem(c, system)
