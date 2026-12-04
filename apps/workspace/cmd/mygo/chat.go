@@ -136,6 +136,29 @@ func (s *shell) renderModelInferenceTest(c *ui.Context, ch *chatViewSession) {
 	}
 }
 
+// retryDraftForChat protects unsent user work and the exact conversation
+// binding. Preparing a draft never sends a request.
+func retryDraftForChat(ch *chatViewSession) (string, bool) {
+	if ch.draft != "" || ch.searchExcerpt != nil || ch.searchExcerptOpen ||
+		ch.confirmConnection || ch.connectionTest.Active() ||
+		ch.boundEndpoint == "" || ch.endpoint != ch.boundEndpoint || ch.modelName != ch.boundModel {
+		return "", false
+	}
+	return ch.chat.RetryDraft()
+}
+
+func (s *shell) prepareChatRetry(ch *chatViewSession) {
+	prompt, ok := retryDraftForChat(ch)
+	if !ok {
+		s.status = "Retry draft unavailable; keep your current draft and connection unchanged"
+		return
+	}
+	ch.draft = prompt
+	ch.apiKey = ""
+	ch.archiveConfirm = false
+	s.status = "Review the failed message, re-enter an API key if required, and explicitly send. Previous Search excerpts are not attached."
+}
+
 func (s *shell) clearChat(ch *chatViewSession) {
 	if err := ch.chat.Clear(); err != nil {
 		s.status = err.Error()
@@ -194,6 +217,10 @@ func (s *shell) renderChat(c *ui.Context, snapshot core.WorkspaceSnapshot, paneI
 		ui.Row(c).Gap(spaceControl).Wrap().Children(func() {
 			ui.Button(c, sendLabel).Disabled(ch.confirmConnection || ch.connectionTest.Active() || strings.TrimSpace(ch.draft) == "").OnClick(func() { s.sendChat(ch) })
 			ui.Button(c, "Clear conversation").Disabled(len(state.Turns) == 0).OnClick(func() { s.clearChat(ch) })
+			if _, ok := ch.chat.RetryDraft(); ok {
+				_, allowed := retryDraftForChat(ch)
+				ui.Button(c, "Prepare retry draft").Disabled(!allowed).OnClick(func() { s.prepareChatRetry(ch) })
+			}
 		})
 		ui.Row(c).Gap(spaceControl).Wrap().Children(func() {
 			if ch.archiveConfirm {
