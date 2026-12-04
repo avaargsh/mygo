@@ -83,17 +83,13 @@ func (s *ConnectionTestSession) Start(parent context.Context, endpoint, modelNam
 	s.endpoint, s.model = endpoint, modelName
 	s.state, s.message = ConnectionTestRunning, "Testing model inference..."
 	go func() {
-		_, requestErr := client.Complete(ctx, apiKey, []Message{{Role: "user", Content: connectionTestPrompt}})
+		completion, requestErr := client.Complete(ctx, apiKey, []Message{{Role: "user", Content: connectionTestPrompt}})
 		client.Close()
-		if requestErr == nil {
-			// Complete validates the response contract; an empty assistant
-			// response is nevertheless not useful evidence of readiness.
-			// The response text is intentionally not retained or displayed.
-			// The request result is successful only when the model answered.
-			// This avoids treating a syntactically valid empty choice as ready.
-			// Keep this condition local so no completion content escapes.
-			// (The result itself is intentionally discarded.)
+		if requestErr == nil && !connectionTestHasUsableReply(completion.Text) {
+			requestErr = errors.New("model returned an empty inference response")
 		}
+		// Only the error outcome is retained. Generated text is not displayed,
+		// archived, or added to the user's conversation.
 		job.done <- connectionTestOutcome{err: requestErr}
 	}()
 	return nil
