@@ -86,6 +86,12 @@ It is not evidence of a published installer or successful native UI acceptance.
   the request starts. It may consume provider quota or incur charges; it never
   runs automatically. A catalog listing alone does not establish inference
   readiness.
+- Each workspace shell admits at most four simultaneous Chat generations
+  and explicit inference tests combined, including hidden chats. A rejected
+  request is not queued or retried; its draft, selected excerpt and entered
+  credential remain available for an explicit later attempt. Canceling a
+  request releases its slot only after the client-side stream returns and
+  resources are released. This is not a server-side compute or catalog limit.
 - Save the chat archive explicitly, clear the conversation, then load the
   archive and confirm the restored model before sending a follow-up.
   Saving and restoring must not issue network requests. Profiles and
@@ -104,6 +110,8 @@ with its required Go toolchain:
 go test -race -count=1 ./apps/workspace/adapters/model -run '^TestWorkspaceProviderWorkflow$'
 go test -race -count=1 ./apps/workspace/adapters/model -run '^(TestConnectionTestSession|TestStreamWithMaxTokens)'
 go test -race -count=1 ./apps/workspace/cmd/mygo -run '^TestProviderPickerAtDefaultWindow$'
+go test -race -count=1 ./apps/workspace/adapters/model -run '^TestRequestBudget'
+go test -race -count=1 ./apps/workspace/cmd/mygo -run '^TestWorkspaceRequestBudget'
 ```
 
 The first test uses a loopback protocol fixture and real temporary files,
