@@ -7,7 +7,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"slices"
 	"strings"
 )
 
@@ -108,38 +107,9 @@ func (b *FileBrowser) load(p string) error {
 	if err != nil {
 		return err
 	}
-	defer file.Close()
-	dir, ok := file.(fs.ReadDirFile)
-	if !ok {
-		return errors.New("directory listing unavailable")
-	}
-	const maxEntries = 5000
-	var entries []fs.DirEntry
-	for {
-		batch, err := dir.ReadDir(maxEntries + 1 - len(entries))
-		entries = append(entries, batch...)
-		if len(entries) > maxEntries {
-			return errors.New("directory exceeds 5000-entry listing limit")
-		}
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			return err
-		}
-	}
-	slices.SortFunc(entries, func(a, b fs.DirEntry) int { return strings.Compare(a.Name(), b.Name()) })
-	next := make([]FileEntry, 0, len(entries))
-	for _, e := range entries {
-		info, err := e.Info()
-		if err != nil {
-			return err
-		}
-		mode := info.Mode()
-		next = append(next, FileEntry{
-			Name: e.Name(), Directory: e.IsDir(),
-			Regular: mode.IsRegular(), Symlink: mode&fs.ModeSymlink != 0,
-		})
+	next, err := readDirectorySnapshot(file)
+	if err != nil {
+		return err
 	}
 	b.current, b.entries = p, next
 	return nil

@@ -110,6 +110,13 @@ jobs:
             github.com/egoist/mygo/apps/workspace/core::TestFilesRejectReplacementDuringOpen/file-link \
             github.com/egoist/mygo/apps/workspace/core::TestFilesRejectReplacementDuringOpen/file-replaced \
             github.com/egoist/mygo/apps/workspace/core::TestFilesListingLimitPreservesSnapshot \
+            github.com/egoist/mygo/apps/workspace/core::TestDirectorySnapshotFailureAtomicity \
+            github.com/egoist/mygo/apps/workspace/core::TestDirectorySnapshotFailureAtomicity/no-progress \
+            github.com/egoist/mygo/apps/workspace/core::TestDirectorySnapshotFailureAtomicity/partial-read \
+            github.com/egoist/mygo/apps/workspace/core::TestDirectorySnapshotFailureAtomicity/metadata \
+            github.com/egoist/mygo/apps/workspace/core::TestDirectorySnapshotFailureAtomicity/close \
+            github.com/egoist/mygo/apps/workspace/core::TestDirectorySnapshotBoundaries \
+            github.com/egoist/mygo/apps/workspace/core::TestDirectorySnapshotUnsupportedReader \
             github.com/egoist/mygo/apps/workspace/cmd/mygo::TestFilesViewRejectsStaleLinkAndRecovers \
             github.com/egoist/mygo/apps/workspace/cmd/mygo::TestFilesNavigationKeepsUIResponsiveAndDiscardsCanceledResult \
             github.com/egoist/mygo/apps/workspace/cmd/mygo::TestFilesHiddenPendingGrantCanBeRevoked \
