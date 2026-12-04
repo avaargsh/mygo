@@ -153,6 +153,12 @@ func (s *ChatSession) StartWithExcerpt(parent context.Context, stream StreamFunc
 // StartRun starts a generation and returns its own status and cancellation handle.
 // An optional excerpt is scoped to this request.
 func (s *ChatSession) StartRun(parent context.Context, stream StreamFunc, key, prompt, excerpt string, notify func()) (*ChatRun, error) {
+	return s.StartRunWithBudget(nil, parent, stream, key, prompt, excerpt, notify)
+}
+
+// StartRunWithBudget admits one generation before mutating conversation state.
+// The slot is released after the stream returns, not on a cancellation request.
+func (s *ChatSession) StartRunWithBudget(budget *RequestBudget, parent context.Context, stream StreamFunc, key, prompt, excerpt string, notify func()) (*ChatRun, error) {
 	if stream == nil || strings.TrimSpace(prompt) == "" || !utf8.ValidString(prompt) || len(prompt) > maxChatPromptBytes {
 		return nil, errors.New("invalid chat prompt or stream")
 	}
@@ -190,6 +196,10 @@ func (s *ChatSession) StartRun(parent context.Context, stream StreamFunc, key, p
 		return nil, errors.New("chat history limit reached; clear conversation to continue")
 	}
 	messages = append(messages, Message{Role: "user", Content: outgoing})
+	release, err := budget.acquire()
+	if err != nil {
+		return nil, err
+	}
 	ctx, cancel := context.WithCancel(parent)
 	run := &ChatRun{session: s, cancel: cancel, done: make(chan struct{}), state: ChatRunning, startedAt: time.Now()}
 	s.active = run
@@ -197,11 +207,11 @@ func (s *ChatSession) StartRun(parent context.Context, stream StreamFunc, key, p
 	s.failure = ProviderFailure{}
 	index := len(s.turns)
 	s.turns = append(s.turns, ChatTurn{User: prompt, State: ChatRunning})
-	go s.generate(ctx, run, stream, key, messages, index, notify)
+	go s.generate(ctx, run, stream, key, messages, index, notify, release)
 	return run, nil
 }
 
-func (s *ChatSession) generate(ctx context.Context, run *ChatRun, stream StreamFunc, key string, messages []Message, index int, notify func()) {
+func (s *ChatSession) generate(ctx context.Context, run *ChatRun, stream StreamFunc, key string, messages []Message, index int, notify func(), release func()) {
 	defer close(run.done)
 	defer run.cancel()
 	var text strings.Builder
@@ -259,6 +269,7 @@ func (s *ChatSession) generate(ctx context.Context, run *ChatRun, stream StreamF
 	run.finishedAt = time.Now()
 	run.cancel = nil
 	s.active = nil
+	release()
 	s.mu.Unlock()
 	if notify != nil {
 		notify()
