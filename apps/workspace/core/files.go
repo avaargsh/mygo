@@ -60,7 +60,9 @@ func (b *FileBrowser) Enter(name string) error {
 }
 
 // ReadFile reads a listed regular file within a strict caller-supplied limit.
-// It does not follow entries identified as symlinks by the directory snapshot.
+// It rechecks the current path without following symlinks before opening and
+// before returning bytes; the caller-supplied rooted filesystem enforces
+// containment if the path changes while the file is open.
 func (b *FileBrowser) ReadFile(name string, maxBytes int64) ([]byte, error) {
 	if maxBytes <= 0 || maxBytes > MaxFileReadBytes {
 		return nil, errors.New("file preview limit must be between 1 byte and 1 MiB")
@@ -78,27 +80,48 @@ func (b *FileBrowser) ReadFile(name string, maxBytes int64) ([]byte, error) {
 	if !found {
 		return nil, errors.New("file is not a listed regular file")
 	}
-	file, err := b.root.Open(path.Join(b.current, name))
+	filePath := path.Join(b.current, name)
+	current, err := fs.Lstat(b.root, filePath)
 	if err != nil {
 		return nil, err
 	}
-	defer file.Close()
+	if !current.Mode().IsRegular() {
+		return nil, errors.New("file is no longer a regular file")
+	}
+	file, err := b.root.Open(filePath)
+	if err != nil {
+		return nil, err
+	}
 	info, err := file.Stat()
 	if err != nil {
+		_ = file.Close()
 		return nil, err
 	}
 	if !info.Mode().IsRegular() {
+		_ = file.Close()
 		return nil, errors.New("file is no longer a regular file")
 	}
 	if info.Size() < 0 || info.Size() > maxBytes {
+		_ = file.Close()
 		return nil, errors.New("file exceeds preview size limit")
 	}
-	data, err := io.ReadAll(io.LimitReader(file, maxBytes+1))
-	if err != nil {
-		return nil, err
+	data, readErr := io.ReadAll(io.LimitReader(file, maxBytes+1))
+	closeErr := file.Close()
+	if readErr != nil {
+		return nil, readErr
+	}
+	if closeErr != nil {
+		return nil, closeErr
 	}
 	if int64(len(data)) > maxBytes {
 		return nil, errors.New("file exceeds preview size limit")
+	}
+	current, err = fs.Lstat(b.root, filePath)
+	if err != nil {
+		return nil, err
+	}
+	if !current.Mode().IsRegular() {
+		return nil, errors.New("file changed during preview")
 	}
 	return data, nil
 }
