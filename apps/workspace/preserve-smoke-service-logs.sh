@@ -15,23 +15,29 @@ import sys
 source = Path(sys.argv[1])
 destination = Path(os.path.abspath(sys.argv[2]))
 
-# Do not follow a symlink at the output path or any existing parent. The
-# evidence directory is expected to be a private, runner-owned location.
-for candidate in (destination, *destination.parents):
+# Do not follow a symlink at the output path or any existing parent. Missing
+# parents are created from the outside in, preserving the original mkdir -p
+# behavior without allowing an existing symlink to redirect the evidence.
+missing_parents = []
+for candidate in destination.parents:
     try:
         info = os.lstat(candidate)
     except FileNotFoundError:
+        missing_parents.append(candidate)
         continue
     if stat.S_ISLNK(info.st_mode):
         raise SystemExit(f"refusing symlink in diagnostic destination path: {candidate}")
-    if candidate != destination and not stat.S_ISDIR(info.st_mode):
+    if not stat.S_ISDIR(info.st_mode):
         raise SystemExit(f"diagnostic destination parent is not a directory: {candidate}")
+for candidate in reversed(missing_parents):
+    os.mkdir(candidate, 0o700)
 
 try:
-    os.mkdir(destination, 0o700)
-except FileExistsError:
     info = os.lstat(destination)
-    if not stat.S_ISDIR(info.st_mode):
+except FileNotFoundError:
+    os.mkdir(destination, 0o700)
+else:
+    if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
         raise SystemExit("diagnostic destination must be a real directory")
     if next(destination.iterdir(), None) is not None:
         raise SystemExit("diagnostic destination must be empty")

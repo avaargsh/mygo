@@ -57,4 +57,21 @@ if bash "$root/preserve-smoke-service-logs.sh" "$tmp/source-dirlink" "$tmp/desti
 fi
 test "$(stat -c '%a' "$tmp/outside")" = 755
 test ! -e "$tmp/outside/xerj.log"
+# A symlink in an existing parent component must not redirect mkdir -p.
+mkdir -p "$tmp/source-parentlink" "$tmp/outside-parent"
+chmod 755 "$tmp/outside-parent"
+ln -s "$tmp/outside-parent" "$tmp/parent-link"
+if bash "$root/preserve-smoke-service-logs.sh" "$tmp/source-parentlink" "$tmp/parent-link/evidence"; then
+  echo 'FAIL: symlinked destination parent was accepted' >&2
+  exit 1
+fi
+test "$(stat -c '%a' "$tmp/outside-parent")" = 755
+test ! -e "$tmp/outside-parent/evidence"
+# Missing non-symlink parents are still created with private permissions.
+mkdir -p "$tmp/source-nested"
+printf 'nested diagnostic key=do-not-copy-secret\n' > "$tmp/source-nested/xerj.log"
+printf 'do-not-copy-secret\n' > "$tmp/source-nested/key"
+bash "$root/preserve-smoke-service-logs.sh" "$tmp/source-nested" "$tmp/new-parent/evidence"
+test "$(stat -c '%a' "$tmp/new-parent/evidence")" = 700
+grep -Fq 'key=[REDACTED]' "$tmp/new-parent/evidence/xerj.log"
 printf 'PASS: allowlisted logs preserved; key redacted; corpus and symlink logs excluded; permissions restricted; destination links rejected\n'
