@@ -290,6 +290,10 @@ func (s *shell) saveChatArchive(ch *chatViewSession) {
 		return
 	}
 	ch.archiveConfirm = false
+	if _, err := s.chatArchiveDirectory(); err != nil {
+		s.status = "Chat archive save failed: " + err.Error()
+		return
+	}
 	path := s.chatArchivePath(ch)
 	if err := model.SaveChatArchive(path, ch.boundEndpoint, ch.boundModel, &ch.chat); err != nil {
 		s.status = "Chat archive save failed: " + err.Error()
@@ -303,6 +307,10 @@ func (s *shell) loadChatArchive(ch *chatViewSession) {
 	session := s.content.Session(chatIdentity(ch))
 	if session == nil || session.Value != ch || !canLoadChatArchive(ch) || s.statePath == "" {
 		s.status = "Clear the conversation, draft, credential and excerpt before loading"
+		return
+	}
+	if _, err := s.chatArchiveDirectory(); err != nil {
+		s.status = "Chat archive load failed: " + err.Error()
 		return
 	}
 	endpoint, modelName, err := ch.chat.RestoreArchive(s.chatArchivePath(ch))

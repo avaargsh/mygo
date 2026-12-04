@@ -192,6 +192,11 @@ jobs:
             github.com/egoist/mygo/apps/workspace/adapters/model::TestChatArchiveRejectsLinkedWorkspaceFile/restore \
             github.com/egoist/mygo/apps/workspace/adapters/model::TestChatArchiveRejectsLinkedWorkspaceFile/save \
             github.com/egoist/mygo/apps/workspace/adapters/model::TestChatArchiveRejectsNamedPipe \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceChatHistoryRecoversClosedArchiveAfterRestart \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceChatHistoryListsOnlySafeNamesAndHandlesStaleFiles \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceChatHistoryPagesWithoutAllocatingSessions \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceChatHistoryLiveLimitAndDirectoryReplacement \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestChatHistoryDirectoryLimit \
             github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceChatArchiveRejectsLinkedArchive \
             github.com/egoist/mygo/apps/workspace/adapters/model::TestProviderFailureTransportPaths/stream_oversized_line \
             github.com/egoist/mygo/apps/workspace/adapters/model::TestProviderFailureTransportPaths/stream_oversized_event \

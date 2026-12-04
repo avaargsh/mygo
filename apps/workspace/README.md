@@ -615,6 +615,19 @@ draft, credential or attached excerpt. Review the endpoint and model, then
 choose **Confirm restored model** before sending. Loading does not send a
 network request.
 
+Use **Chat history** in Explorer or Commands to find explicitly saved
+archives in the current workspace, including named conversations whose tabs
+were closed before restart. The paginated list shows session IDs and file
+modification times, not conversation text. Open a saved Chat tab, choose
+**Load chat archive**, and confirm its model before sending. An already
+open conversation is focused without replacing its live state. History
+does not read archive contents until explicit load, does not create sessions
+when listing, and respects the existing 16 named-live-chat limit. Refresh
+after files change; links, directories, and unrelated names are excluded.
+The directory scan is bounded to 5,000 entries; corrupt archives are rejected
+by the existing explicit loader. There is no automatic history loading,
+draft recovery or archive deletion.
+
 The concurrent model.ChatSession supports one worker per session, snapshots,
 incremental text, cancellation with a stopping state, and a terminal outcome.
 Failed/canceled turns retain partial text locally but are excluded from future
@@ -1187,6 +1200,19 @@ Use **Load chat archive** only in an idle, empty conversation without a
 draft, credential or attached excerpt. Review the endpoint and model, then
 choose **Confirm restored model** before sending. Loading does not send a
 network request.
+
+Use **Chat history** in Explorer or Commands to find explicitly saved
+archives in the current workspace, including named conversations whose tabs
+were closed before restart. The paginated list shows session IDs and file
+modification times, not conversation text. Open a saved Chat tab, choose
+**Load chat archive**, and confirm its model before sending. An already
+open conversation is focused without replacing its live state. History
+does not read archive contents until explicit load, does not create sessions
+when listing, and respects the existing 16 named-live-chat limit. Refresh
+after files change; links, directories, and unrelated names are excluded.
+The directory scan is bounded to 5,000 entries; corrupt archives are rejected
+by the existing explicit loader. There is no automatic history loading,
+draft recovery or archive deletion.
 
 The concurrent model.ChatSession supports one worker per session, snapshots,
 incremental text, cancellation with a stopping state, and a terminal outcome.
@@ -1762,6 +1788,19 @@ Use **Load chat archive** only in an idle, empty conversation without a
 draft, credential or attached excerpt. Review the endpoint and model, then
 choose **Confirm restored model** before sending. Loading does not send a
 network request.
+
+Use **Chat history** in Explorer or Commands to find explicitly saved
+archives in the current workspace, including named conversations whose tabs
+were closed before restart. The paginated list shows session IDs and file
+modification times, not conversation text. Open a saved Chat tab, choose
+**Load chat archive**, and confirm its model before sending. An already
+open conversation is focused without replacing its live state. History
+does not read archive contents until explicit load, does not create sessions
+when listing, and respects the existing 16 named-live-chat limit. Refresh
+after files change; links, directories, and unrelated names are excluded.
+The directory scan is bounded to 5,000 entries; corrupt archives are rejected
+by the existing explicit loader. There is no automatic history loading,
+draft recovery or archive deletion.
 
 The concurrent model.ChatSession supports one worker per session, snapshots,
 incremental text, cancellation with a stopping state, and a terminal outcome.

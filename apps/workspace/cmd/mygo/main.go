@@ -31,6 +31,7 @@ type shell struct {
 	closePromptOpen bool
 	sessionEnding   bool
 	sidebar         shellPanel
+	chatHistory     chatHistory
 	chatRuns        []chatRunEntry
 	nextChatRunID   uint64
 	modelRequests   model.RequestBudget

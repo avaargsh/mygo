@@ -61,6 +61,7 @@ func (s *shell) view(c *ui.Context) {
 			})
 		})
 		s.renderStatusBar(c, snapshot)
+		s.renderChatHistory(c)
 		if s.host != nil {
 			s.host.renderChooser(c)
 		}
