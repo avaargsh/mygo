@@ -16,6 +16,7 @@ on:
       - 'apps/workspace/test-preserve-smoke-service-logs.sh'
       - 'apps/workspace/verify-real-model-candidate.sh'
       - 'apps/workspace/test-verify-real-model-candidate.sh'
+      - 'apps/workspace/test-real-model-workflow-wiring.py'
       - 'apps/workspace/README.md'
       - 'plugins/xerj/**'
       - 'plugins/terminal/**'
@@ -65,6 +66,8 @@ jobs:
         run: bash apps/workspace/test-verify-real-model-candidate.sh
       - name: Test safe failure-log preservation
         run: bash apps/workspace/test-preserve-smoke-service-logs.sh
+      - name: Test real-model workflow wiring
+        run: python3 apps/workspace/test-real-model-workflow-wiring.py
       - uses: actions/setup-go@v6
         with:
           go-version: '1.27.4'
