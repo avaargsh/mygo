@@ -187,6 +187,7 @@ func TestFilesHiddenSessionCanBeRevokedFromSessionManager(t *testing.T) {
 	if err := tt.Click("Sessions"); err != nil {
 		t.Fatalf("open Session Manager: %v", err)
 	}
+	tt.Frame()
 	if err := tt.Click("Revoke hidden folder access"); err != nil {
 		t.Fatalf("revoke hidden Files session: %v", err)
 	}
