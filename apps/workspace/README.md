@@ -81,7 +81,7 @@ It is not evidence of a published installer or successful native UI acceptance.
   in the list to bind an idle, empty conversation. Enter the optional
   inference credential separately. Before sending a chat turn, use
   **Test model inference** to make one explicit streaming request with a fixed,
-  non-sensitive prompt. This checks the same SSE path used by Chat, does not
+  non-sensitive prompt with an 8-token output cap. This checks the same SSE path used by Chat, does not
   add a turn or retain generated text, and clears the entered credential after
   the request starts. It may consume provider quota or incur charges; it never
   runs automatically. A catalog listing alone does not establish inference
