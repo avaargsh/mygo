@@ -102,12 +102,7 @@ func (s *ConnectionTestSession) Start(parent context.Context, endpoint, modelNam
 // changes, then drains a completed worker without blocking the UI.
 func (s *ConnectionTestSession) Poll(endpoint, modelName string) {
 	if s.endpoint != "" && (endpoint != s.endpoint || modelName != s.model) {
-		s.endpoint, s.model = "", ""
-		s.state, s.message = ConnectionTestIdle, ""
-		if s.pending != nil {
-			s.pending.discarded = true
-			s.pending.cancel()
-		}
+		s.Invalidate()
 	}
 	if s.pending == nil {
 		return
@@ -127,6 +122,17 @@ func (s *ConnectionTestSession) Poll(endpoint, modelName string) {
 		s.pending.cancel()
 		s.pending = nil
 	default:
+	}
+}
+
+// Invalidate forgets the last readiness result even when a new profile uses
+// the same endpoint and model. An in-flight worker must still be drained.
+func (s *ConnectionTestSession) Invalidate() {
+	s.endpoint, s.model = "", ""
+	s.state, s.message = ConnectionTestIdle, ""
+	if s.pending != nil {
+		s.pending.discarded = true
+		s.pending.cancel()
 	}
 }
 
