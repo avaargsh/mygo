@@ -12,10 +12,7 @@ on:
       - fix/workspace-model-endpoint-port
     paths:
       - '.github/workflows/workspace-real-model.yml'
-      - 'apps/workspace/smoke-search-model-linux.sh'
-      - 'apps/workspace/cmd/mygo/**'
-      - 'apps/workspace/core/**'
-      - 'apps/workspace/adapters/model/**'
+      - 'apps/workspace/**'
       - 'go.mod'
       - 'go.sum'
       - 'bun.lock'
@@ -85,6 +82,33 @@ jobs:
           go mod download
           go mod verify
           test "$(go env GOVERSION)" = go1.27.4
+
+      - name: Record runner diagnostics
+        if: always()
+        run: |
+          set -eu
+          {
+            printf 'captured_at_utc='
+            date -u +%Y-%m-%dT%H:%M:%SZ
+            printf '\\n--- kernel ---\\n'
+            uname -a
+            printf '\\n--- operating system ---\\n'
+            cat /etc/os-release
+            printf '\\n--- cpu ---\\n'
+            nproc
+            printf '\\n--- memory ---\\n'
+            free -h
+            printf '\\n--- runner disk ---\\n'
+            df -h "$RUNNER_TEMP"
+            printf '\\n--- Go ---\\n'
+            go version
+            go env GOVERSION GOOS GOARCH CGO_ENABLED GOTOOLCHAIN GOPROXY
+            printf '\\n--- Bun ---\\n'
+            bun --version
+          } | tee "$RUNNER_TEMP/runner-diagnostics.txt"
+
+      - name: Test safe failure-log preservation
+        run: bash apps/workspace/test-preserve-smoke-service-logs.sh
 
       - name: Download and verify pinned real-model fixtures
         id: fixtures
@@ -158,6 +182,7 @@ jobs:
       - name: Run real Search to Chat to archive inference regression
         env:
           FIXTURE_DIR: ${{ runner.temp }}/mygo-real-model
+          MYGO_COMBINED_LOG_DIR: ${{ runner.temp }}/mygo-real-model/service-logs
           XERJ: ${{ steps.fixtures.outputs.xerj }}
           LLAMA_SERVER: ${{ steps.fixtures.outputs.llama_server }}
           QWEN_GGUF: ${{ steps.fixtures.outputs.model }}
@@ -173,7 +198,9 @@ jobs:
           name: workspace-real-model-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}/source-identity.txt
+            ${{ runner.temp }}/runner-diagnostics.txt
             ${{ runner.temp }}/mygo-real-model/provenance.txt
+            ${{ runner.temp }}/mygo-real-model/service-logs/*.log
             ${{ runner.temp }}/mygo-real-model/xerj-version.txt
             ${{ runner.temp }}/mygo-real-model/llama-version.txt
             ${{ runner.temp }}/mygo-real-model/llama-ldd.txt
