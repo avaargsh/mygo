@@ -20,11 +20,37 @@ func TestProviderPickerAtDefaultWindow(t *testing.T) {
 	const key = "fixture-only-key"
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests.Add(1)
-		if r.Method != "GET" || r.URL.Path != "/v1/models" || r.Header.Get("Authorization") != "Bearer "+key {
-			http.Error(w, "unexpected fixture request", http.StatusUnauthorized)
-			return
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/models":
+			if r.Header.Get("Authorization") != "Bearer "+key {
+				http.Error(w, "unexpected catalog credential", http.StatusUnauthorized)
+				return
+			}
+			fmt.Fprint(w, `{"object":"list","data":[{"id":"synthetic-local-model"}]}`)
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/chat/completions":
+			const inferenceKey = "explicit-inference-fixture-key"
+			if r.Header.Get("Authorization") != "Bearer "+inferenceKey {
+				http.Error(w, "unexpected inference credential", http.StatusUnauthorized)
+				return
+			}
+			var body struct {
+				Model    string          `json:"model"`
+				Messages []model.Message `json:"messages"`
+				Stream   bool            `json:"stream"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				http.Error(w, "invalid request", http.StatusBadRequest)
+				return
+			}
+			if body.Model != "synthetic-local-model" || body.Stream || len(body.Messages) != 1 ||
+				body.Messages[0].Role != "user" || body.Messages[0].Content != "Reply with exactly OK." {
+				http.Error(w, "unexpected inference payload", http.StatusBadRequest)
+				return
+			}
+			fmt.Fprint(w, `{"choices":[{"message":{"role":"assistant","content":"OK"},"finish_reason":"stop"}]}`)
+		default:
+			http.Error(w, "unexpected fixture request", http.StatusNotFound)
 		}
-		fmt.Fprint(w, `{"object":"list","data":[{"id":"synthetic-local-model"}]}`)
 	}))
 	defer srv.Close()
 	root := t.TempDir()
@@ -112,5 +138,26 @@ func TestProviderPickerAtDefaultWindow(t *testing.T) {
 	if requests.Load() != 1 {
 		t.Fatal("save or use sent automatic model traffic")
 	}
-	t.Log("PASS default 1000x680: discovery, failed-save recovery, save and explicit use; loopback HTTP fixture")
+	const inferenceKey = "explicit-inference-fixture-key"
+	typeField("API key (optional; cleared on send or test)", inferenceKey)
+	click("Test model inference")
+	wait.Until(t, "explicit model inference test", func() bool {
+		tt.Frame()
+		return !ch.connectionTest.Active()
+	})
+	result := ch.connectionTest.Snapshot()
+	if result.State != model.ConnectionTestSucceeded || result.Message != "Model inference succeeded." {
+		t.Fatalf("explicit inference check failed: %+v", result)
+	}
+	if requests.Load() != 2 || ch.apiKey != "" {
+		t.Fatal("inference test did not send exactly one request or retained its credential")
+	}
+	if len(ch.chat.Snapshot().Turns) != 0 || ch.boundEndpoint != "" {
+		t.Fatal("inference test changed the conversation or bound it")
+	}
+	raw, err = os.ReadFile(filepath.Join(root, "providers.json"))
+	if err != nil || strings.Contains(string(raw), inferenceKey) {
+		t.Fatal("inference credential was persisted")
+	}
+	t.Log("PASS default 1000x680: discovery, failed-save recovery, explicit use and explicit inference check; loopback HTTP fixture")
 }
