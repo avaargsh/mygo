@@ -161,3 +161,39 @@ func TestFilesUIPreviewFailureIsVisibleAndDismissible(t *testing.T) {
 		t.Fatalf("Back to files did not clear preview state: %+v", f)
 	}
 }
+
+func TestFilesHiddenSessionCanBeRevokedFromSessionManager(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "README.md"), []byte("# MyGo"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	s, f, tt := newFilesUITest(t, dir)
+	browser := f.browser
+	s.open("home")
+	snapshot := s.workspace.Snapshot()
+	closed := false
+	for _, tab := range snapshot.Panes["root"].Tabs {
+		if tab.SessionID == "files" {
+			if err := s.workspace.Close("root", tab.ID); err != nil {
+				t.Fatal(err)
+			}
+			closed = true
+		}
+	}
+	if !closed {
+		t.Fatal("Files tab was not present to close")
+	}
+	tt.Frame()
+	if err := tt.Click("Sessions"); err != nil {
+		t.Fatalf("open Session Manager: %v", err)
+	}
+	if err := tt.Click("Revoke hidden folder access"); err != nil {
+		t.Fatalf("revoke hidden Files session: %v", err)
+	}
+	if f.root != nil || f.browser != nil || f.label != "" || f.previewName != "" || f.preview != "" || f.previewErr != "" {
+		t.Fatalf("hidden Files grant retained state after revoke: %+v", f)
+	}
+	if err := browser.Refresh(); err == nil {
+		t.Fatal("hidden Files browser remained usable after revoke")
+	}
+}
