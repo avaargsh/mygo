@@ -8,9 +8,24 @@ source_dir=$(realpath "$1")
 destination_dir=$2
 mkdir -p -- "$destination_dir"
 chmod 700 -- "$destination_dir"
-for name in xerj.log llama.log; do
-  source_file="$source_dir/$name"
-  if [[ -f "$source_file" && ! -L "$source_file" ]]; then
-    install -m 600 -- "$source_file" "$destination_dir/$name"
-  fi
-done
+python3 - "$source_dir" "$destination_dir" <<'PY'
+from pathlib import Path
+import sys
+
+source = Path(sys.argv[1])
+destination = Path(sys.argv[2])
+key_path = source / "key"
+secret = key_path.read_bytes().strip() if key_path.is_file() and not key_path.is_symlink() else b""
+for name in ("xerj.log", "llama.log"):
+    source_file = source / name
+    if not source_file.is_file() or source_file.is_symlink():
+        continue
+    content = source_file.read_bytes()
+    if secret:
+        content = content.replace(secret, b"[REDACTED]")
+    destination_file = destination / name
+    if destination_file.is_symlink():
+        destination_file.unlink()
+    destination_file.write_bytes(content)
+    destination_file.chmod(0o600)
+PY
