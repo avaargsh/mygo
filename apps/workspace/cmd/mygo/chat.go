@@ -84,6 +84,7 @@ func (s *shell) sendChat(ch *chatViewSession) {
 		s.status = err.Error()
 		return
 	}
+	ch.connectionTest.TrackChatRun(run, ch.endpoint, ch.modelName)
 	s.recordChatRun(chatIdentity(ch), run)
 	ch.boundEndpoint, ch.boundModel = ch.endpoint, ch.modelName
 	ch.apiKey, ch.draft = "", ""
