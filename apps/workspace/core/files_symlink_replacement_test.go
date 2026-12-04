@@ -1,10 +1,12 @@
 package core
 
 import (
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
+	"testing/fstest"
 )
 
 func TestFilesReadRejectsEntryReplacedWithSymlink(t *testing.T) {
@@ -105,5 +107,43 @@ func TestFilesReadRejectsPathReplacedAfterOpen(t *testing.T) {
 	}
 	if got, err := b.ReadFile("visible.txt", 64); err == nil {
 		t.Fatalf("read returned %q after its path became a symlink", got)
+	}
+}
+
+var errPreviewClose = errors.New("injected preview close failure")
+
+type failingPreviewCloseFS struct {
+	fs.ReadLinkFS
+	name string
+}
+
+type failingPreviewCloseFile struct {
+	fs.File
+}
+
+func (f failingPreviewCloseFile) Close() error {
+	if err := f.File.Close(); err != nil {
+		return err
+	}
+	return errPreviewClose
+}
+
+func (f failingPreviewCloseFS) Open(name string) (fs.File, error) {
+	file, err := f.ReadLinkFS.Open(name)
+	if err != nil || name != f.name {
+		return file, err
+	}
+	return failingPreviewCloseFile{File: file}, nil
+}
+
+func TestFilesReadReturnsFileCloseFailure(t *testing.T) {
+	root := fstest.MapFS{"file.txt": {Data: []byte("preview")}}
+	fsys := failingPreviewCloseFS{ReadLinkFS: root, name: "file.txt"}
+	b, err := NewFileBrowser(fsys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if data, err := b.ReadFile("file.txt", 64); !errors.Is(err, errPreviewClose) {
+		t.Fatalf("read returned %q, err = %v; want close failure", data, err)
 	}
 }
