@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -125,7 +124,7 @@ func (c *Client) Complete(ctx context.Context, apiKey string, messages []Message
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return Completion{}, fmt.Errorf("model HTTP status %d", resp.StatusCode)
+		return Completion{}, modelHTTPStatusError(resp.StatusCode)
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
 	if err != nil {
