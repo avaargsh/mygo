@@ -88,6 +88,12 @@ func (s *ConnectionTestSession) snapshotAt(now time.Time) ConnectionTestSnapshot
 // Start performs exactly one bounded streaming inference request using the same transport as Chat. It does not
 // modify chat history, persist the credential, retry, or follow redirects.
 func (s *ConnectionTestSession) Start(parent context.Context, endpoint, modelName, apiKey string) error {
+	return s.StartWithBudget(nil, parent, endpoint, modelName, apiKey)
+}
+
+// StartWithBudget shares workspace admission with chat generations. Rejection
+// leaves the previous probe evidence unchanged and dispatches no request.
+func (s *ConnectionTestSession) StartWithBudget(budget *RequestBudget, parent context.Context, endpoint, modelName, apiKey string) error {
 	if s.Active() {
 		return errors.New("model inference test is still active")
 	}
@@ -99,6 +105,11 @@ func (s *ConnectionTestSession) Start(parent context.Context, endpoint, modelNam
 	}
 	client, err := NewClient(endpoint, modelName)
 	if err != nil {
+		return err
+	}
+	release, err := budget.acquire()
+	if err != nil {
+		client.Close()
 		return err
 	}
 	ctx, cancel := context.WithCancel(parent)
@@ -121,6 +132,7 @@ func (s *ConnectionTestSession) Start(parent context.Context, endpoint, modelNam
 		// Only the error outcome is retained. Generated text is not displayed,
 		// archived, or added to the user's conversation.
 		checkedAt := time.Now()
+		release()
 		job.done <- connectionTestOutcome{err: requestErr, checkedAt: checkedAt, duration: checkedAt.Sub(startedAt)}
 	}()
 	return nil
