@@ -160,6 +160,14 @@ service logs are removed as before. The allowlist and restrictive permissions ar
 `apps/workspace/test-preserve-smoke-service-logs.sh`.
 Never substitute a production model endpoint, real credentials or user data.
 
+The Hosted real-model job is restricted to the exact candidate refs
+`fix/workspace-model-endpoint-port` and
+`ci/mygo-real-model-diagnostics-20261204`. Before downloading fixtures it
+checks that the selected ref is allowlisted and that the checked-out commit
+matches `GITHUB_SHA`. The guard regression covers both permitted refs, rejects
+an unrelated ref, and rejects a mismatched commit SHA:
+`apps/workspace/test-verify-real-model-candidate.sh`.
+
 The regression exercises Workspace widgets through `ui.NewTester`, checks
 real model discovery and explicit profile selection at the default window
 size, an actual upstream HTTP 401 and safe failure hint, the exact selected
