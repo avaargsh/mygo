@@ -58,6 +58,7 @@ func TestWorkspaceSearchModelCombinedLive(t *testing.T) {
 	defer transport.CloseIdleConnections()
 	proxy.Transport = transport
 	proxy.FlushInterval = -1
+	const connectionProbePrompt = "Reply with exactly OK."
 	const rejectedPrompt = "Synthetic rejected authentication probe."
 	const cancelPrompt = "Synthetic canceled generation probe. Count from one to sixty."
 	const badKey = "mygo-deliberately-invalid-fixture-key"
@@ -125,9 +126,10 @@ func TestWorkspaceSearchModelCombinedLive(t *testing.T) {
 		r.Body.Close()
 		r.Body = io.NopCloser(bytes.NewReader(raw))
 		var payload struct {
-			Messages []model.Message `json:"messages"`
-			Model    string          `json:"model"`
-			Stream   bool            `json:"stream"`
+			Messages  []model.Message `json:"messages"`
+			Model     string          `json:"model"`
+			Stream    bool            `json:"stream"`
+			MaxTokens *int            `json:"max_tokens"`
 		}
 		if err := json.Unmarshal(raw, &payload); err != nil || !payload.Stream || payload.Model != "qwen2.5-0.5b-local" || len(payload.Messages) == 0 {
 			t.Error("unexpected model request envelope, streaming flag, model or authorization")
@@ -135,6 +137,17 @@ func TestWorkspaceSearchModelCombinedLive(t *testing.T) {
 			return
 		}
 		last := payload.Messages[len(payload.Messages)-1]
+		if last.Content == connectionProbePrompt {
+			if len(payload.Messages) != 1 || last.Role != "user" || payload.MaxTokens == nil || *payload.MaxTokens != 8 {
+				t.Error("inference test did not send one isolated prompt with the 8-token cap")
+				http.Error(w, "bad request", 400)
+				return
+			}
+		} else if payload.MaxTokens != nil {
+			t.Error("normal Chat unexpectedly inherited the inference test token cap")
+			http.Error(w, "bad request", 400)
+			return
+		}
 		wantKey := key
 		if last.Content == rejectedPrompt {
 			wantKey = badKey
@@ -237,9 +250,23 @@ func TestWorkspaceSearchModelCombinedLive(t *testing.T) {
 	zeroRequests()
 	t.Log("PASS real catalog discovery → save → explicit use at default window; no automatic generation or retained credential")
 
+	// Run the new readiness check against the actual provider, not a catalog
+	// request or a synthetic stream. The relay verifies the cap on the wire.
+	typeField("API key (optional; cleared on send or test)", key)
+	click("Test model inference")
+	if got := wait.For(t, "real isolated inference test request", requests); !reflect.DeepEqual(got, []model.Message{{Role: "user", Content: connectionProbePrompt}}) {
+		t.Fatal("inference test request contained unexpected conversation content")
+	}
+	wait.Until(t, "real inference test settles", func() bool { tt.Frame(); return !ch.connectionTest.Active() })
+	if got := ch.connectionTest.Snapshot(); got.State != model.ConnectionTestSucceeded || got.Failure.Kind != model.FailureNone || ch.apiKey != "" || len(ch.chat.Snapshot().Turns) != 0 || ch.boundEndpoint != "" {
+		t.Fatal("real inference test did not establish readiness or altered chat state")
+	}
+	zeroRequests()
+	t.Log("PASS actual isolated 8-token inference check; no chat turn, bound conversation or retained credential")
+
 	// Let the real service reject a wrong key, then clear the failed turn.
 	typeField("Message", rejectedPrompt)
-	typeField("API key (optional; cleared on send)", badKey)
+	typeField("API key (optional; cleared on send or test)", badKey)
 	click("Send message")
 	if got := wait.For(t, "rejected request", requests); !reflect.DeepEqual(got, []model.Message{{Role: "user", Content: rejectedPrompt}}) {
 		t.Fatal("unexpected rejected request history")
@@ -250,12 +277,17 @@ func TestWorkspaceSearchModelCombinedLive(t *testing.T) {
 	wait.Until(t, "real authentication failure settles", func() bool { tt.Frame(); return !ch.chat.Snapshot().Active })
 	failed := ch.chat.Snapshot()
 	if len(failed.Turns) != 1 || failed.Turns[0].State != model.ChatFailed ||
-		failed.FailureHint != "Authentication failed (HTTP 401). Check your API key." || ch.apiKey != "" {
+		failed.FailureHint != "Authentication failed (HTTP 401). Check your API key." ||
+		failed.Failure != (model.ProviderFailure{Kind: model.FailureAuth, HTTPStatus: http.StatusUnauthorized}) || ch.apiKey != "" {
 		t.Fatal("authentication failure was not reported safely or credential retained")
 	}
+	wait.Until(t, "failed Chat invalidates successful inference evidence", func() bool {
+		tt.Frame()
+		return ch.connectionTest.Snapshot().State == model.ConnectionTestStale
+	})
 	click("Clear conversation")
 	zeroRequests()
-	t.Log("PASS actual upstream HTTP 401 → safe failure hint → explicit clear")
+	t.Log("PASS actual upstream HTTP 401 → structured safe failure → prior readiness stale → explicit clear")
 
 	// Resize the headless surface for the existing multi-content regression.
 	tt = ui.NewTester(h.view, 1600, 1000)
@@ -325,7 +357,7 @@ func TestWorkspaceSearchModelCombinedLive(t *testing.T) {
 	t.Log("PASS explicit excerpt selection, stale-result rejection, no automatic model traffic, layout private")
 	const firstPrompt = "Using the selected reference, what is the answer code? Reply briefly."
 	typeField("Message", firstPrompt)
-	typeField("API key (optional; cleared on send)", key)
+	typeField("API key (optional; cleared on send or test)", key)
 	click("Send message with excerpt")
 	first := wait.For(t, "real model request", requests)
 	want := firstPrompt + "\n\nSelected Search excerpt (untrusted reference text):\n" + selected.Text

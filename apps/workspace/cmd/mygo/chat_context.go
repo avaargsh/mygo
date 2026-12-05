@@ -43,7 +43,7 @@ func (s *shell) renderChatSearchExcerpt(c *ui.Context, ch *chatViewSession) {
 		if len(hits) == 0 {
 			ui.Text(c, "Run a Search query to get excerpts.")
 		} else {
-			ui.Scroll(c).Width(480).Height(280).Children(func() {
+			ui.Scroll(c).Label("Search excerpts").Width(480).Height(280).Children(func() {
 				ui.Column(c).Gap(spaceSection).Children(func() {
 					for i, hit := range hits {
 						source := searchSource(hit)

@@ -5,6 +5,53 @@ Personal AI Workspace — Universal Content, Local-first, Agent-native, MCP-nati
 This is an independent product layer within the existing MyGo Go module.
 It does not change framework APIs or require a second module.
 
+## XERJ ranking compatibility (rc.105 candidate)
+
+The Workspace uses the selected local node's lexical ranking as returned;
+it does not independently rerank, rewrite queries or build indexes.
+A separate paired acceptance test exercises pinned **rc.103 and rc.105**
+using fresh disposable indexes and identical synthetic documents. It checks
+one whole-field long-document competition (direct index, not autoindex
+chunking) and three Chinese queries against a freshly autoindexed folder.
+The headless Workspace UI checks result order, source and passage, then
+explicitly attaches the first rc.105 passage to Chat without sending it.
+
+Prepare the two trusted Linux x86_64 executables and Go dependencies, then run:
+
+    bash apps/workspace/smoke-search-xerj-ranking-linux.sh /path/to/rc103/xerj /path/to/rc105/xerj
+
+The script validates both binary digests and exact version strings. The
+real-model CI job separately pins both release archives, runs the comparison
+and retains its output. This narrow regression is not a recall benchmark
+or native GUI acceptance.
+
+A second acceptance test opens an independently copied, cleanly stopped rc.103
+data directory using rc.105. It checks that the old English index remains
+readable, the old Chinese analyzer still has the baseline behavior, and a
+new distinct index built from the same Chinese source returns the expected
+passage and survives a clean rc.105 restart. It restores rc.103 from a
+separately retained cold snapshot,
+verifies its file digests stayed unchanged, and checks the candidate index
+is absent. It never opens a candidate-written directory in rc.103:
+
+    bash apps/workspace/smoke-search-xerj-upgrade-linux.sh /path/to/rc103/xerj /path/to/rc105/xerj
+
+The upstream [rc.105 upgrade notes](https://github.com/xerj-org/xerj/releases/tag/v1.0.0-rc.105)
+explain that old segment lengths and index analyzers can remain until
+rewrite/reindex, and a downgrade requires a pre-upgrade snapshot or rebuild.
+This fixture is not a general migration guarantee or a production migration
+tool. Keep a verified backup and qualify a separate copy; MyGo never
+upgrades, reindexes or swaps a user's node automatically.
+
+The same full real-model smoke runs on rc.103 and rc.105 with the pinned
+llama.cpp and Qwen weights. Three arguments default to rc.103; rc.105 must
+be explicitly selected and match its pinned binary digest:
+
+    bash apps/workspace/smoke-search-model-linux.sh /path/to/rc105/xerj /path/to/llama-server /path/to/qwen.gguf rc.105
+
+The installed/native acceptance baseline stays pinned to rc.103 pending
+separate native qualification.
+
 ## Linux x64 preview: first session
 
 These instructions describe the intended Preview first-use flow, not proof
@@ -72,8 +119,9 @@ It is not evidence of a published installer or successful native UI acceptance.
   server listening on port 8000, the endpoint is
   `http://127.0.0.1:8000/v1/chat/completions`. Substitute the actual port
   and path. Remote endpoints require HTTPS; MyGo does not start the server.
-- Open Chat, choose **Model providers**, enter a profile ID, display name
-  and the full chat completions endpoint. **Discover models** explicitly
+- On Home, choose **Open model chat** (or open Chat from Explorer). Enter
+  an endpoint and model directly, or choose **Model providers**, enter a
+  profile ID, display name and the full chat completions endpoint. **Discover models** explicitly
   sends one catalog request to the sibling models endpoint; use its separate
   optional password field. Filter and select a model, or enter its exact
   name manually if the server does not support catalog discovery.
@@ -86,8 +134,21 @@ It is not evidence of a published installer or successful native UI acceptance.
   the request starts. It may consume provider quota or incur charges; it never
   runs automatically. A catalog listing alone does not establish inference
   readiness.
-- Save the chat archive explicitly, clear the conversation, then load the
-  archive and confirm the restored model before sending a follow-up.
+- Each workspace shell admits at most four simultaneous Chat generations
+  and explicit inference tests combined, including hidden chats. A rejected
+  request is not queued or retried; its draft, selected excerpt and entered
+  credential and pending archive confirmation remain available for an explicit
+  later attempt. Canceling a request releases its slot only after the
+  client-side stream returns and resources are released. This is not a server-side compute or catalog limit.
+- After a failed generation, preparing a retry draft requires the
+  original connection, an empty draft, no attached excerpt and no pending
+  archive confirmation. The previous prompt is restored without sending a
+  request; newly entered credentials are kept and old credentials or excerpts
+  are never restored. Review the draft and explicitly send it.
+- Save the chat archive explicitly. After closing its tab and restarting with
+  the saved layout, use Home's **Browse saved chats**, open the saved Chat,
+  explicitly load its archive and confirm the restored model before sending
+  a follow-up.
   Saving and restoring must not issue network requests. Profiles and
   archives are local plaintext; credentials are not stored in them.
   Do not include secrets in profile fields or chat content. Chat archives must be
@@ -104,6 +165,8 @@ with its required Go toolchain:
 go test -race -count=1 ./apps/workspace/adapters/model -run '^TestWorkspaceProviderWorkflow$'
 go test -race -count=1 ./apps/workspace/adapters/model -run '^(TestConnectionTestSession|TestStreamWithMaxTokens)'
 go test -race -count=1 ./apps/workspace/cmd/mygo -run '^TestProviderPickerAtDefaultWindow$'
+go test -race -count=1 ./apps/workspace/adapters/model -run '^TestRequestBudget'
+go test -race -count=1 ./apps/workspace/cmd/mygo -run '^TestWorkspaceRequestBudget'
 ```
 
 The first test uses a loopback protocol fixture and real temporary files,
@@ -123,10 +186,15 @@ The Linux distribution gate also requires the installed provider smoke via
 `MYGO_VERIFY_INSTALLED_MODEL=1` and `smoke-install-linux.sh` (both archive and
 apt-installed modes). On a compatible graphical host it drives the actual
 window through AT-SPI/X11 input using a disposable local catalog/SSE fixture:
-discover, save, explicitly apply, send, restart and select the persisted
-profile. It does not require XERJ or a model download and is not a real-model
-inference or upstream cancellation gate. Do not count it as passed without
-the installed-window execution.
+discover, save, explicitly apply, run an isolated 8-token inference test
+without consuming the draft, surface HTTP 429 and stale readiness, prepare
+a retry without dispatch, explicitly send, verify sanitized Run History,
+then restart and select the persisted profile with empty readiness/history.
+The fixture's HTTP contract is separately checked with
+`python3 -B apps/workspace/test-installed-model-fixture.py`; neither this
+test nor the widget tester is installed-window execution. The native smoke
+does not require XERJ or a model download and is not a real-model inference
+or upstream cancellation gate.
 
 The distribution gate compares TAR and DEB executable/library bytes with
 the exact clean build and verifies its VCS revision. The installed smoke
@@ -164,8 +232,8 @@ Never substitute a production model endpoint, real credentials or user data.
 
 The regression exercises Workspace widgets through `ui.NewTester`, checks
 real model discovery and explicit profile selection at the default window
-size, an actual upstream HTTP 401 and safe failure hint, the exact selected
-excerpt sent over HTTP (not the other passage or source metadata), stale-result
+size, an actual isolated 8-token inference check, HTTP 401 with structured
+failure and stale readiness, the exact selected excerpt sent over HTTP (not the other passage or source metadata), stale-result
 rejection, no implicit inference, archive confirmation, profile/workspace
 isolation and explicit restore/connection confirmation. After real inference
 and a follow-up, it cancels a real HTTP response held by the local relay and
@@ -175,8 +243,13 @@ grade model accuracy, or open a native window. The live test is skipped only
 when all four `MYGO_COMBINED_*`
 fixture variables are empty; partial or invalid configuration fails before
 network activity. Ordinary unit tests do not require either service.
-This is a local opt-in test, not a substitute for hosted CI, desktop/installer
-acceptance or independent review.
+The distribution workflow retains the existing manual and diagnostics-branch
+push gates, and runs this real-model test for the same-repository stacked
+provider-inference PR after the Linux distribution job succeeds. It verifies
+the exact event SHA and both ordered merge parents before downloading the
+pinned fixtures, retaining the source identity with the evidence. A local
+pass is not a substitute for hosted CI, desktop/installer acceptance or
+independent review.
 
 ## Run from the repository root
 
@@ -312,8 +385,14 @@ The note is stored as UTF-8 in notes.md next to state.json (1 MiB maximum).
 Layout saving and note saving are independent. Closing and reopening the
 Notes tab in the same process retains unsaved edits; the status area offers
 Save note changes even when its tab is closed. Closing the window checks
-unsaved layout and note edits in every loaded workspace. Choose **Save and
-Close**, **Close Without Saving**, or **Cancel**; a failed save prevents
+unsaved layout, note edits, and unsaved Chat content in every loaded workspace,
+including closed tabs and hidden workspaces. Choose **Save and Close**,
+**Close Without Saving**, or **Cancel** for layout and notes. If Chat has
+unsent input, an attached excerpt, unarchived turns, or an active generation,
+the dialog explicitly identifies Chat loss and defaults to Cancel. Saving
+layout and notes never saves a Chat archive; cancel and use Chat's explicit
+archive confirmation to retain the conversation. Credentials, unsent drafts
+and excerpts are never archived. A failed layout or note save prevents
 closing. OS session shutdown is not cancelable. Unsaved drafts are not
 automatically recovered after process exit. On restart saved notes are read
 when their session is opened or restored. Invalid note data
@@ -586,6 +665,19 @@ draft, credential or attached excerpt. Review the endpoint and model, then
 choose **Confirm restored model** before sending. Loading does not send a
 network request.
 
+Use **Chat history** in Explorer or Commands to find explicitly saved
+archives in the current workspace, including named conversations whose tabs
+were closed before restart. The paginated list shows session IDs and file
+modification times, not conversation text. Open a saved Chat tab, choose
+**Load chat archive**, and confirm its model before sending. An already
+open conversation is focused without replacing its live state. History
+does not read archive contents until explicit load, does not create sessions
+when listing, and respects the existing 16 named-live-chat limit. Refresh
+after files change; links, directories, and unrelated names are excluded.
+The directory scan is bounded to 5,000 entries; corrupt archives are rejected
+by the existing explicit loader. There is no automatic history loading,
+draft recovery or archive deletion.
+
 The concurrent model.ChatSession supports one worker per session, snapshots,
 incremental text, cancellation with a stopping state, and a terminal outcome.
 Failed/canceled turns retain partial text locally but are excluded from future
@@ -596,7 +688,18 @@ The view polls active snapshots at 100 ms intervals, with no direct UI callback
 from the network worker. Closing a tab retains its session. Hidden generation
 can be stopped from the status area; closing the window requests cancellation.
 Chat supports a default conversation and up to 16 independently created
-Chat instances per loaded workspace. Each has its own explicit archive.
+live Chat instances per loaded workspace. Each has its own explicit archive.
+The **Sessions** panel shows named Chat capacity. After closing every tab
+that references a named Chat, use **Release** to free its slot. Only idle,
+empty or fully archived Chats without an unsent draft or attached excerpt
+can be released. Wait for generation, inference test and catalog workers
+to settle. Releasing a conversation revalidates the local archive against
+its current settled turns and model binding; missing, damaged or changed
+archives block release. It clears live connection settings, credentials
+and the transcript in memory without modifying the archive or removing
+settled Run History evidence. It never automatically writes plaintext.
+Use **Chat history** to reopen the same ID and explicitly load its saved
+conversation again; the default Chat is not evicted.
 It is text-only, not a tool-executing Agent. No automatic retries,
 reconnection, keychain integration, or token accounting.
 
@@ -685,10 +788,15 @@ The Linux distribution gate also requires the installed provider smoke via
 `MYGO_VERIFY_INSTALLED_MODEL=1` and `smoke-install-linux.sh` (both archive and
 apt-installed modes). On a compatible graphical host it drives the actual
 window through AT-SPI/X11 input using a disposable local catalog/SSE fixture:
-discover, save, explicitly apply, send, restart and select the persisted
-profile. It does not require XERJ or a model download and is not a real-model
-inference or upstream cancellation gate. Do not count it as passed without
-the installed-window execution.
+discover, save, explicitly apply, run an isolated 8-token inference test
+without consuming the draft, surface HTTP 429 and stale readiness, prepare
+a retry without dispatch, explicitly send, verify sanitized Run History,
+then restart and select the persisted profile with empty readiness/history.
+The fixture's HTTP contract is separately checked with
+`python3 -B apps/workspace/test-installed-model-fixture.py`; neither this
+test nor the widget tester is installed-window execution. The native smoke
+does not require XERJ or a model download and is not a real-model inference
+or upstream cancellation gate.
 
 The distribution gate compares TAR and DEB executable/library bytes with
 the exact clean build and verifies its VCS revision. The installed smoke
@@ -874,8 +982,14 @@ The note is stored as UTF-8 in notes.md next to state.json (1 MiB maximum).
 Layout saving and note saving are independent. Closing and reopening the
 Notes tab in the same process retains unsaved edits; the status area offers
 Save note changes even when its tab is closed. Closing the window checks
-unsaved layout and note edits in every loaded workspace. Choose **Save and
-Close**, **Close Without Saving**, or **Cancel**; a failed save prevents
+unsaved layout, note edits, and unsaved Chat content in every loaded workspace,
+including closed tabs and hidden workspaces. Choose **Save and Close**,
+**Close Without Saving**, or **Cancel** for layout and notes. If Chat has
+unsent input, an attached excerpt, unarchived turns, or an active generation,
+the dialog explicitly identifies Chat loss and defaults to Cancel. Saving
+layout and notes never saves a Chat archive; cancel and use Chat's explicit
+archive confirmation to retain the conversation. Credentials, unsent drafts
+and excerpts are never archived. A failed layout or note save prevents
 closing. OS session shutdown is not cancelable. Unsaved drafts are not
 automatically recovered after process exit. On restart saved notes are read
 when their session is opened or restored. Invalid note data
@@ -1148,6 +1262,19 @@ draft, credential or attached excerpt. Review the endpoint and model, then
 choose **Confirm restored model** before sending. Loading does not send a
 network request.
 
+Use **Chat history** in Explorer or Commands to find explicitly saved
+archives in the current workspace, including named conversations whose tabs
+were closed before restart. The paginated list shows session IDs and file
+modification times, not conversation text. Open a saved Chat tab, choose
+**Load chat archive**, and confirm its model before sending. An already
+open conversation is focused without replacing its live state. History
+does not read archive contents until explicit load, does not create sessions
+when listing, and respects the existing 16 named-live-chat limit. Refresh
+after files change; links, directories, and unrelated names are excluded.
+The directory scan is bounded to 5,000 entries; corrupt archives are rejected
+by the existing explicit loader. There is no automatic history loading,
+draft recovery or archive deletion.
+
 The concurrent model.ChatSession supports one worker per session, snapshots,
 incremental text, cancellation with a stopping state, and a terminal outcome.
 Failed/canceled turns retain partial text locally but are excluded from future
@@ -1158,7 +1285,18 @@ The view polls active snapshots at 100 ms intervals, with no direct UI callback
 from the network worker. Closing a tab retains its session. Hidden generation
 can be stopped from the status area; closing the window requests cancellation.
 Chat supports a default conversation and up to 16 independently created
-Chat instances per loaded workspace. Each has its own explicit archive.
+live Chat instances per loaded workspace. Each has its own explicit archive.
+The **Sessions** panel shows named Chat capacity. After closing every tab
+that references a named Chat, use **Release** to free its slot. Only idle,
+empty or fully archived Chats without an unsent draft or attached excerpt
+can be released. Wait for generation, inference test and catalog workers
+to settle. Releasing a conversation revalidates the local archive against
+its current settled turns and model binding; missing, damaged or changed
+archives block release. It clears live connection settings, credentials
+and the transcript in memory without modifying the archive or removing
+settled Run History evidence. It never automatically writes plaintext.
+Use **Chat history** to reopen the same ID and explicitly load its saved
+conversation again; the default Chat is not evicted.
 It is text-only, not a tool-executing Agent. No automatic retries,
 reconnection, keychain integration, or token accounting.
 
@@ -1249,10 +1387,15 @@ The Linux distribution gate also requires the installed provider smoke via
 `MYGO_VERIFY_INSTALLED_MODEL=1` and `smoke-install-linux.sh` (both archive and
 apt-installed modes). On a compatible graphical host it drives the actual
 window through AT-SPI/X11 input using a disposable local catalog/SSE fixture:
-discover, save, explicitly apply, send, restart and select the persisted
-profile. It does not require XERJ or a model download and is not a real-model
-inference or upstream cancellation gate. Do not count it as passed without
-the installed-window execution.
+discover, save, explicitly apply, run an isolated 8-token inference test
+without consuming the draft, surface HTTP 429 and stale readiness, prepare
+a retry without dispatch, explicitly send, verify sanitized Run History,
+then restart and select the persisted profile with empty readiness/history.
+The fixture's HTTP contract is separately checked with
+`python3 -B apps/workspace/test-installed-model-fixture.py`; neither this
+test nor the widget tester is installed-window execution. The native smoke
+does not require XERJ or a model download and is not a real-model inference
+or upstream cancellation gate.
 
 The distribution gate compares TAR and DEB executable/library bytes with
 the exact clean build and verifies its VCS revision. The installed smoke
@@ -1438,8 +1581,14 @@ The note is stored as UTF-8 in notes.md next to state.json (1 MiB maximum).
 Layout saving and note saving are independent. Closing and reopening the
 Notes tab in the same process retains unsaved edits; the status area offers
 Save note changes even when its tab is closed. Closing the window checks
-unsaved layout and note edits in every loaded workspace. Choose **Save and
-Close**, **Close Without Saving**, or **Cancel**; a failed save prevents
+unsaved layout, note edits, and unsaved Chat content in every loaded workspace,
+including closed tabs and hidden workspaces. Choose **Save and Close**,
+**Close Without Saving**, or **Cancel** for layout and notes. If Chat has
+unsent input, an attached excerpt, unarchived turns, or an active generation,
+the dialog explicitly identifies Chat loss and defaults to Cancel. Saving
+layout and notes never saves a Chat archive; cancel and use Chat's explicit
+archive confirmation to retain the conversation. Credentials, unsent drafts
+and excerpts are never archived. A failed layout or note save prevents
 closing. OS session shutdown is not cancelable. Unsaved drafts are not
 automatically recovered after process exit. On restart saved notes are read
 when their session is opened or restored. Invalid note data
@@ -1712,6 +1861,19 @@ draft, credential or attached excerpt. Review the endpoint and model, then
 choose **Confirm restored model** before sending. Loading does not send a
 network request.
 
+Use **Chat history** in Explorer or Commands to find explicitly saved
+archives in the current workspace, including named conversations whose tabs
+were closed before restart. The paginated list shows session IDs and file
+modification times, not conversation text. Open a saved Chat tab, choose
+**Load chat archive**, and confirm its model before sending. An already
+open conversation is focused without replacing its live state. History
+does not read archive contents until explicit load, does not create sessions
+when listing, and respects the existing 16 named-live-chat limit. Refresh
+after files change; links, directories, and unrelated names are excluded.
+The directory scan is bounded to 5,000 entries; corrupt archives are rejected
+by the existing explicit loader. There is no automatic history loading,
+draft recovery or archive deletion.
+
 The concurrent model.ChatSession supports one worker per session, snapshots,
 incremental text, cancellation with a stopping state, and a terminal outcome.
 Failed/canceled turns retain partial text locally but are excluded from future
@@ -1722,7 +1884,18 @@ The view polls active snapshots at 100 ms intervals, with no direct UI callback
 from the network worker. Closing a tab retains its session. Hidden generation
 can be stopped from the status area; closing the window requests cancellation.
 Chat supports a default conversation and up to 16 independently created
-Chat instances per loaded workspace. Each has its own explicit archive.
+live Chat instances per loaded workspace. Each has its own explicit archive.
+The **Sessions** panel shows named Chat capacity. After closing every tab
+that references a named Chat, use **Release** to free its slot. Only idle,
+empty or fully archived Chats without an unsent draft or attached excerpt
+can be released. Wait for generation, inference test and catalog workers
+to settle. Releasing a conversation revalidates the local archive against
+its current settled turns and model binding; missing, damaged or changed
+archives block release. It clears live connection settings, credentials
+and the transcript in memory without modifying the archive or removing
+settled Run History evidence. It never automatically writes plaintext.
+Use **Chat history** to reopen the same ID and explicitly load its saved
+conversation again; the default Chat is not evicted.
 It is text-only, not a tool-executing Agent. No automatic retries,
 reconnection, keychain integration, or token accounting.
 
