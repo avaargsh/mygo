@@ -22,9 +22,35 @@ Prepare the two trusted Linux x86_64 executables and Go dependencies, then run:
 
 The script validates both binary digests and exact version strings. The
 real-model CI job separately pins both release archives, runs the comparison
-and retains its output. This narrow regression is not a recall benchmark,
-a migration test of existing indexes, or native GUI acceptance. The existing
-installed/real-model acceptance pin remains rc.103 until separately qualified.
+and retains its output. This narrow regression is not a recall benchmark
+or native GUI acceptance.
+
+A second acceptance test opens an independently copied, cleanly stopped rc.103
+data directory using rc.105. It checks that the old English index remains
+readable, the old Chinese analyzer still has the baseline behavior, and a
+new distinct index built from the same Chinese source returns the expected
+passage and survives a clean rc.105 restart. It restores rc.103 from a
+separately retained cold snapshot,
+verifies its file digests stayed unchanged, and checks the candidate index
+is absent. It never opens a candidate-written directory in rc.103:
+
+    bash apps/workspace/smoke-search-xerj-upgrade-linux.sh /path/to/rc103/xerj /path/to/rc105/xerj
+
+The upstream [rc.105 upgrade notes](https://github.com/xerj-org/xerj/releases/tag/v1.0.0-rc.105)
+explain that old segment lengths and index analyzers can remain until
+rewrite/reindex, and a downgrade requires a pre-upgrade snapshot or rebuild.
+This fixture is not a general migration guarantee or a production migration
+tool. Keep a verified backup and qualify a separate copy; MyGo never
+upgrades, reindexes or swaps a user's node automatically.
+
+The same full real-model smoke runs on rc.103 and rc.105 with the pinned
+llama.cpp and Qwen weights. Three arguments default to rc.103; rc.105 must
+be explicitly selected and match its pinned binary digest:
+
+    bash apps/workspace/smoke-search-model-linux.sh /path/to/rc105/xerj /path/to/llama-server /path/to/qwen.gguf rc.105
+
+The installed/native acceptance baseline stays pinned to rc.103 pending
+separate native qualification.
 
 ## Linux x64 preview: first session
 

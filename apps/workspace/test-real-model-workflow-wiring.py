@@ -94,8 +94,25 @@ def main() -> None:
                     if line.strip() == "- name: Compare pinned XERJ ranking and Chinese search"), -1)
     model = next((i for i, line in enumerate(real)
                   if line.strip() == "- name: Run real Search to Chat to archive inference"), -1)
-    if not fixtures < ranking < model:
-        fail("paired XERJ ranking must run after fixture verification and before inference")
+    upgrade = next((i for i, line in enumerate(real)
+                    if line.strip() == "- name: Exercise cold-copy XERJ upgrade and snapshot restore"), -1)
+    candidate_model = next((i for i, line in enumerate(real)
+                           if line.strip() == "- name: Run rc.105 real Search to Chat to archive inference"), -1)
+    provenance = next((i for i, line in enumerate(real)
+                       if line.strip() == "- name: Record exact run provenance"), -1)
+    if not fixtures < ranking < upgrade < model < candidate_model < provenance:
+        fail("ranking, upgrade, baseline inference and candidate inference must run sequentially")
+    for required in (
+        "bash apps/workspace/smoke-search-xerj-upgrade-linux.sh",
+        "xerj-upgrade-smoke.log",
+        "xerj_upgrade_step_outcome=",
+        "rc105_real_model_step_outcome=",
+        '"$work/xerj-rc105" "$llama" "$work/qwen2.5-0.5b-instruct-q4_0.gguf" rc.105',
+        "real-model-rc105-smoke.log",
+        "service-logs-rc105",
+    ):
+        if required not in real_text:
+            fail(f"upgrade or candidate model evidence missing {required}")
     for required in (
         "bash apps/workspace/smoke-search-xerj-ranking-linux.sh",
         '"$work/xerj" "$work/xerj-rc105"',
@@ -134,6 +151,7 @@ def main() -> None:
         "apps/workspace/test-verify-real-model-candidate.sh",
         "apps/workspace/test-real-model-workflow-wiring.py",
         "apps/workspace/smoke-search-xerj-ranking-linux.sh",
+        "apps/workspace/smoke-search-xerj-upgrade-linux.sh",
         "apps/workspace/probe-installed-search-linux.py",
         "apps/workspace/test-installed-model-fixture.py",
     ):
@@ -144,7 +162,7 @@ def main() -> None:
         fail("real-model evidence upload is not retained on failures")
     if not any("mygo-real-model-evidence/" in line for line in real):
         fail("real-model evidence artifact path is missing")
-    print("PASS: real-model dispatch/push/stacked PR gates, identity guard, installed fixture, paired XERJ ranking and evidence wiring")
+    print("PASS: real-model dispatch/push/stacked PR gates, identity guard, installed fixture, paired XERJ ranking/upgrade, dual model and evidence wiring")
 
 
 if __name__ == "__main__":

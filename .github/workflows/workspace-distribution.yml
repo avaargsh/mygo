@@ -13,6 +13,7 @@ on:
       - 'apps/workspace/adapters/model/**'
       - 'apps/workspace/smoke-search-model-linux.sh'
       - 'apps/workspace/smoke-search-xerj-ranking-linux.sh'
+      - 'apps/workspace/smoke-search-xerj-upgrade-linux.sh'
       - 'apps/workspace/preserve-smoke-service-logs.sh'
       - 'apps/workspace/test-preserve-smoke-service-logs.sh'
       - 'apps/workspace/verify-real-model-candidate.sh'
@@ -478,6 +479,14 @@ jobs:
           evidence="$RUNNER_TEMP/mygo-real-model-evidence"
           bash apps/workspace/smoke-search-xerj-ranking-linux.sh \
             "$work/xerj" "$work/xerj-rc105" 2>&1 | tee "$evidence/xerj-ranking-smoke.log"
+      - name: Exercise cold-copy XERJ upgrade and snapshot restore
+        id: xerj_upgrade
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/mygo-real-model"
+          evidence="$RUNNER_TEMP/mygo-real-model-evidence"
+          bash apps/workspace/smoke-search-xerj-upgrade-linux.sh \
+            "$work/xerj" "$work/xerj-rc105" 2>&1 | tee "$evidence/xerj-upgrade-smoke.log"
       - name: Run real Search to Chat to archive inference
         id: real_model
         env:
@@ -496,6 +505,23 @@ jobs:
           bash apps/workspace/smoke-search-model-linux.sh \
             "$work/xerj" "$llama" "$work/qwen2.5-0.5b-instruct-q4_0.gguf" \
             2>&1 | tee "$evidence/real-model-smoke.log"
+      - name: Run rc.105 real Search to Chat to archive inference
+        id: rc105_real_model
+        env:
+          MYGO_COMBINED_LOG_DIR: ${{ runner.temp }}/mygo-real-model-evidence/service-logs-rc105
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/mygo-real-model"
+          evidence="$RUNNER_TEMP/mygo-real-model-evidence"
+          mapfile -t llama_bins < <(find "$work/llama" -type f -name llama-server -print)
+          test "${#llama_bins[@]}" -eq 1
+          llama="${llama_bins[0]}"
+          llama_dir=$(dirname "$llama")
+          lib_dirs=$(find "$work/llama" -type f -name 'lib*.so*' -printf '%h\n' | sort -u | paste -sd: -)
+          export LD_LIBRARY_PATH="$llama_dir${lib_dirs:+:$lib_dirs}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          bash apps/workspace/smoke-search-model-linux.sh \
+            "$work/xerj-rc105" "$llama" "$work/qwen2.5-0.5b-instruct-q4_0.gguf" rc.105 \
+            2>&1 | tee "$evidence/real-model-rc105-smoke.log"
       - name: Record exact run provenance
         if: always()
         run: |
@@ -514,6 +540,8 @@ jobs:
             printf 'real_model_step_outcome=%s\n' '${{ steps.real_model.outcome }}'
             printf 'fixture_step_outcome=%s\n' '${{ steps.fixtures.outcome }}'
             printf 'xerj_ranking_step_outcome=%s\n' '${{ steps.xerj_ranking.outcome }}'
+            printf 'xerj_upgrade_step_outcome=%s\n' '${{ steps.xerj_upgrade.outcome }}'
+            printf 'rc105_real_model_step_outcome=%s\n' '${{ steps.rc105_real_model.outcome }}'
           } > "$evidence/run-provenance.txt"
       - uses: actions/upload-artifact@v4
         if: always()
