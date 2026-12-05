@@ -12,6 +12,7 @@ on:
       - 'apps/workspace/core/**'
       - 'apps/workspace/adapters/model/**'
       - 'apps/workspace/smoke-search-model-linux.sh'
+      - 'apps/workspace/smoke-search-xerj-ranking-linux.sh'
       - 'apps/workspace/preserve-smoke-service-logs.sh'
       - 'apps/workspace/test-preserve-smoke-service-logs.sh'
       - 'apps/workspace/verify-real-model-candidate.sh'
@@ -409,6 +410,22 @@ jobs:
           printf '%s  %s\n' \
             925eb8ea41c37e26a69b60e862c1cb20476de730015a1defef0795e2da9b80e2 \
             "$work/xerj" | sha256sum -c -
+          # Side-by-side candidate only: baseline installed/model fixture stays rc.103.
+          xerj_candidate=xerj-1.0.0-rc.105-x86_64-unknown-linux-musl.tar.gz
+          curl -fL --retry 5 --retry-all-errors --retry-delay 3 \
+            --connect-timeout 30 --max-time 600 \
+            "https://github.com/xerj-org/xerj/releases/download/v1.0.0-rc.105/$xerj_candidate" \
+            -o "$work/$xerj_candidate"
+          printf '%s  %s\n' \
+            52917124e506d9d25eaa0d8386c094f18a599fdd29a17b8c7c0bb2dd9ba21144 \
+            "$work/$xerj_candidate" | sha256sum -c -
+          mapfile -t candidate_entries < <(tar -tzf "$work/$xerj_candidate" | grep -Ex '(\./)?([^/]+/)?xerj' || true)
+          test "${#candidate_entries[@]}" -eq 1
+          tar -xOzf "$work/$xerj_candidate" "${candidate_entries[0]}" > "$work/xerj-rc105"
+          chmod 700 "$work/xerj-rc105"
+          printf '%s  %s\n' \
+            78175bbee92c44be38634b3ec86da6fcb4efb532cdf00d96a5f8fcdd3c9f0921 \
+            "$work/xerj-rc105" | sha256sum -c -
           curl -fL --retry 5 --retry-all-errors --retry-delay 3 \
             --connect-timeout 30 --max-time 600 \
             "https://github.com/ggml-org/llama.cpp/releases/download/b12909/$llama_archive" \
@@ -446,12 +463,21 @@ jobs:
           printf '%s  %s\n' \
             7671c0c304e6ce5a7fc577bcb12aba01e2c155cc2efd29b2213c95b18edaf6ed \
             "$work/$model" | sha256sum -c -
-          sha256sum "$work/xerj" "$llama" "$work/$model" > "$evidence/fixture-sha256.txt"
+          sha256sum "$work/xerj" "$work/xerj-rc105" "$llama" "$work/$model" > "$evidence/fixture-sha256.txt"
           {
             printf 'xerj_release_archive_sha256=%s\n' cfb2b680ef0f8528c873a5056d4e1e6842b0a53b30d3ee5282dc7cb6d9dbe78b
+            printf 'xerj_candidate_archive_sha256=%s\n' 52917124e506d9d25eaa0d8386c094f18a599fdd29a17b8c7c0bb2dd9ba21144
             printf 'llama_cpp_release_archive_sha256=%s\n' ccccd27421ff50287d7cccc4a6e333f519693cbe5077f2c6af333fc562b7457d
             printf 'qwen_repository_revision=%s\n' 9217f5db79a29953eb74d5343926648285ec7e67
           } > "$evidence/fixture-provenance.txt"
+      - name: Compare pinned XERJ ranking and Chinese search
+        id: xerj_ranking
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/mygo-real-model"
+          evidence="$RUNNER_TEMP/mygo-real-model-evidence"
+          bash apps/workspace/smoke-search-xerj-ranking-linux.sh \
+            "$work/xerj" "$work/xerj-rc105" 2>&1 | tee "$evidence/xerj-ranking-smoke.log"
       - name: Run real Search to Chat to archive inference
         id: real_model
         env:
@@ -487,6 +513,7 @@ jobs:
             df -h "$RUNNER_TEMP" | tail -n 1 | sed 's/^/runner_temp_disk=/'
             printf 'real_model_step_outcome=%s\n' '${{ steps.real_model.outcome }}'
             printf 'fixture_step_outcome=%s\n' '${{ steps.fixtures.outcome }}'
+            printf 'xerj_ranking_step_outcome=%s\n' '${{ steps.xerj_ranking.outcome }}'
           } > "$evidence/run-provenance.txt"
       - uses: actions/upload-artifact@v4
         if: always()

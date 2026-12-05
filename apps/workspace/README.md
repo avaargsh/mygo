@@ -5,6 +5,27 @@ Personal AI Workspace — Universal Content, Local-first, Agent-native, MCP-nati
 This is an independent product layer within the existing MyGo Go module.
 It does not change framework APIs or require a second module.
 
+## XERJ ranking compatibility (rc.105 candidate)
+
+The Workspace uses the selected local node's lexical ranking as returned;
+it does not independently rerank, rewrite queries or build indexes.
+A separate paired acceptance test exercises pinned **rc.103 and rc.105**
+using fresh disposable indexes and identical synthetic documents. It checks
+one whole-field long-document competition (direct index, not autoindex
+chunking) and three Chinese queries against a freshly autoindexed folder.
+The headless Workspace UI checks result order, source and passage, then
+explicitly attaches the first rc.105 passage to Chat without sending it.
+
+Prepare the two trusted Linux x86_64 executables and Go dependencies, then run:
+
+    bash apps/workspace/smoke-search-xerj-ranking-linux.sh /path/to/rc103/xerj /path/to/rc105/xerj
+
+The script validates both binary digests and exact version strings. The
+real-model CI job separately pins both release archives, runs the comparison
+and retains its output. This narrow regression is not a recall benchmark,
+a migration test of existing indexes, or native GUI acceptance. The existing
+installed/real-model acceptance pin remains rc.103 until separately qualified.
+
 ## Linux x64 preview: first session
 
 These instructions describe the intended Preview first-use flow, not proof
