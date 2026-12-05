@@ -253,3 +253,96 @@ The controller is not a GUI, IPC service or authorization boundary. It does not 
 The pinned engine emits a file metadata record plus a section record for a single-line plain-text file. Both records must share file/run identity, the sole path alias must match the independently approved path, and the section body must match the exact original SHA-256. All records and the exact total are accounted for. Transformed bodies (including trimmed trailing newlines), extra sections, deduplicated aliases, unsupported extractors and incomplete responses remain rejected. The legacy one-record shape remains supported without autoindex pairing metadata. This is a narrow compatibility path, not general corpus support.
 
 Run `bash plugins/xerj/smoke-installed-flow-linux.sh` on a disposable Ubuntu runner with an unused loopback port 9200. The script checks the pinned archive, creates only synthetic data, verifies the fixture slug independently, tests two byte-preserving generations and rejects normalized bytes. Evidence-only branch 9cd3b5b passed this test in run 45723216448; revalidate on the integrated adapter head. No arbitrary Markdown, multiline, source-code or crash recovery support is established.
+
+## Pinned retrieval-quality A/B acceptance (Linux amd64)
+
+The Workspace currently uses a direct HTTP `match` on `body` through
+`Client.Search`, not the XERJ CLI's ranking query. This opt-in comparison
+exercises the exact adapter and its ten-hit limit, verifies the first
+answer-bearing passage from the exact labelled path, and reports ranks,
+returned hit counts and elapsed microseconds per query. The test is a small
+synthetic regression, not a general Chinese, medical or legal benchmark.
+
+Download the two official Linux x86_64 musl archives from their immutable
+release tags ([rc.103](https://github.com/xerj-org/xerj/releases/tag/v1.0.0-rc.103)
+and [rc.105](https://github.com/xerj-org/xerj/releases/tag/v1.0.0-rc.105)).
+Run with Go 1.27.4, Bash, Python 3, a working race toolchain, and the
+archives already downloaded:
+
+    bash plugins/xerj/smoke-retrieval-quality-linux.sh \
+      /path/to/xerj-1.0.0-rc.103-x86_64-unknown-linux-musl.tar.gz \
+      /path/to/xerj-1.0.0-rc.105-x86_64-unknown-linux-musl.tar.gz
+
+The script verifies the two pinned archive SHA-256 digests before
+extracting only the executable, independently verifies binary SHA-256 and
+version in the Go test, and requires actual PASS events (not a skipped test).
+It requires an isolated local developer or CI environment: each binary runs
+sequentially on fresh loopback ports with a private temporary HOME, data
+directory and synthetic corpus. No existing node, supplied corpus, user
+index, model credentials, feedback or semantic indexing is used. The node
+and its test data are discarded after the run. Go runs offline. Keep the
+JSONL console output as evidence.
+
+The regression contains one full-field BM25 misranking case (a 1,690-word
+answer versus a 7,000-word distractor with higher term frequency), five
+unique-answer boundary controls (1,689 / 1,690 / 1,691 / 4,000 / 7,000
+words), five Simplified/Traditional/mixed-language queries against
+autoindexed Markdown, and a no-answer control. It checks analyzer tokens
+from each fresh index separately. The Chinese cases test the application's
+HTTP path, not upstream CLI or MCP query rewriting. Labels and corpus are
+synthetic by design; the result does not establish general relevance,
+latency at scale, document parsing quality, or end-to-end answer accuracy.
+
+Each answerable query has one relevant labelled evidence item, so Hit@k
+and Recall@k coincide for this fixture; no-answer cases are excluded from
+that denominator. The report contains hit counts and MRR@10, with
+no-answer empty-result counts separately. A first-ranked filename with
+the wrong passage is not sufficient.
+
+### Offline migration and rollback acceptance
+
+The same pinned script also requires `TestRetrievalMigrationLive` and its
+negative inventory and candidate-gate tests. The acceptance uses only
+generated fixture data. It builds a baseline with rc.103, waits for a
+successful SIGTERM shutdown, fingerprints relative paths and file bytes,
+and copies the offline data directory into a fresh disposable candidate
+root. The retained rc.103 directory is never opened by rc.105.
+
+The gate exercises these phases on actual nodes:
+
+1. Establish the rc.103 baseline, including a positive long-field control.
+2. Open the cloned data directory with rc.105. Legacy CJK analysis and
+   incorrect long-field ranking remain.
+3. Reingest the same prefix with `--fresh` and a new autoindex state
+   directory. The legacy analyzer remains; reject the candidate, as in
+   [upstream #3841](https://github.com/xerj-org/xerj/issues/3841).
+4. Restore a separate copy of the retained snapshot after the rejection
+   and verify the original ordered hits and source inventory using rc.103.
+5. Retry rc.105 on its isolated copy, create a fresh Chinese index prefix
+   and a fresh long-field index. Require five answer-bearing Chinese
+   queries at rank 1, the long-field answer at rank 1 and the no-answer
+   control to return no hits. Old indices in the clone must still return
+   their previous results.
+6. Stop and restart rc.105; verify the accepted new index reproduces the
+   same observations and citations.
+7. Restore another copy of the retained rc.103 snapshot, reproducing the
+   original ordered results, including the positive long-field control.
+   Require the retained snapshot and source corpus content fingerprints
+   to remain unchanged.
+
+The fixture expects exactly three files, each with one file record and
+one byte-exact section record. It checks the exact index, path, sole
+alias, metadata/section file and run IDs, locator, line range and body
+bytes; source file IDs and body hashes must survive reindex/restore.
+This specialized oracle intentionally does not extend the production
+`TextIndexVerifier` to arbitrary Markdown or multi-section documents.
+
+The rc.105 upgrade remains a separate decision: the production adapter,
+default Preview smoke release and Manager's fail-closed generation
+semantics are unchanged. The acceptance demonstrates cold copy/restore
+of small disposable directories, not a production backup mechanism,
+live snapshots, power-loss safety, automatic cutover, background index
+migration or production rollback. Do not start rc.103 against data
+written by rc.105. Keep the approved original data until a separately
+verified new generation has been selected; rollback requires an explicit
+restoration of a compatible old snapshot.
