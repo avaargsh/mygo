@@ -6,15 +6,12 @@ package xerj
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"os"
-	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -116,21 +113,13 @@ func TestRetrievalQualityLive(t *testing.T) {
 	if os.Getenv("MYGO_XERJ_QUALITY") != "1" {
 		t.Skip("requires the two explicitly supplied, pinned XERJ release binaries")
 	}
-	cases := []qualityCase{
-		{"long-ranking", "qualitylong", "quartzneedle", "gold.md", "answerkey"},
-		{"hans-quota", "qualityzh-docs", "显卡申请负责人审批", "quota.md", "资源负责人审批"},
-		{"hant-quota", "qualityzh-docs", "顯卡申請負責人審批", "quota.md", "资源负责人审批"},
-		{"hans-retention", "qualityzh-docs", "安全审计日志保存", "retention.md", "安全审计日志保存一年"},
-		{"hant-network", "qualityzh-docs", "網絡故障丟包", "network.md", "检查交换机端口和网卡错误计数"},
-		{"mixed-quota", "qualityzh-docs", "GPU 配额", "quota.md", "资源负责人审批"},
-		{"no-answer", "qualityzh-docs", "ZXQ9NOTFOUND", "", ""},
-	}
+	cases := append([]qualityCase{{"long-ranking", "qualitylong", "quartzneedle", "gold.md", "answerkey"}}, qualityChineseCases("qualityzh-docs")...)
 	for _, length := range []int{1689, 1690, 1691, 4000, 7000} {
 		id := fmt.Sprintf("boundary-%d", length)
 		cases = append(cases, qualityCase{id, "qualityboundary", "marker" + fmt.Sprint(length), id + ".md", "verifiedanswer"})
 	}
-	old := runQualityArm(t, "103", os.Getenv("MYGO_XERJ_RC103"), "925eb8ea41c37e26a69b60e862c1cb20476de730015a1defef0795e2da9b80e2", cases)
-	candidate := runQualityArm(t, "105", os.Getenv("MYGO_XERJ_RC105"), "78175bbee92c44be38634b3ec86da6fcb4efb532cdf00d96a5f8fcdd3c9f0921", cases)
+	old := runQualityArm(t, "103", os.Getenv("MYGO_XERJ_RC103"), qualityRC103SHA, cases)
+	candidate := runQualityArm(t, "105", os.Getenv("MYGO_XERJ_RC105"), qualityRC105SHA, cases)
 
 	for _, arm := range []struct {
 		version      string
@@ -168,88 +157,11 @@ func TestRetrievalQualityLive(t *testing.T) {
 
 func runQualityArm(t *testing.T, version, binary, digest string, cases []qualityCase) map[string]qualityObservation {
 	t.Helper()
-	if !filepath.IsAbs(binary) {
-		t.Fatalf("rc.%s requires an absolute binary path", version)
-	}
-	f, err := os.Open(binary)
-	if err != nil {
-		t.Fatal(err)
-	}
-	hash := sha256.New()
-	_, err = io.Copy(hash, f)
-	f.Close()
-	if err != nil || fmt.Sprintf("%x", hash.Sum(nil)) != digest {
-		t.Fatalf("rc.%s binary digest mismatch", version)
-	}
 	root := t.TempDir()
-	env := []string{
-		"HOME=" + root, "XDG_CONFIG_HOME=" + root + "/config",
-		"XDG_DATA_HOME=" + root + "/share", "XDG_STATE_HOME=" + root + "/state",
-		"XERJ_DISABLE_FEEDBACK=true", "XERJ_DISABLE_QUERY_CACHE=1",
-		"PATH=/usr/bin:/bin", "LANG=C.UTF-8",
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
-	defer cancel()
-	v := exec.CommandContext(ctx, binary, "--version")
-	v.Dir, v.Env = root, env
-	if out, err := v.Output(); err != nil || strings.TrimSpace(string(out)) != "xerj v1.0.0-rc."+version {
-		t.Fatalf("unexpected binary version rc.%s: %q (%v)", version, out, err)
-	}
-	port := qualityPort(t)
-	endpoint := fmt.Sprintf("http://127.0.0.1:%d", port)
-	log, err := os.Create(filepath.Join(root, "server.log"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer log.Close()
-	cmd := exec.CommandContext(ctx, binary, "--insecure", "--bind", "127.0.0.1", "--port", fmt.Sprint(port), "--data-dir", filepath.Join(root, "data"))
-	cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = root, env, log, log
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	done := make(chan struct{})
-	go func() {
-		_ = cmd.Wait()
-		close(done)
-	}()
-	defer func() {
-		_ = cmd.Process.Kill()
-		<-done
-		if t.Failed() {
-			// The service only received synthetic fixtures; do not print
-			// its raw logs, which may contain local service credentials.
-			t.Logf("rc.%s disposable node stopped after a failed check", version)
-		}
-	}()
-	httpClient := &http.Client{
-		Transport:     &http.Transport{},
-		Timeout:       5 * time.Second,
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}
-	defer httpClient.CloseIdleConnections()
-	ready := false
-	for i := 0; i < 60; i++ {
-		select {
-		case <-done:
-			t.Fatalf("rc.%s exited before readiness", version)
-		default:
-		}
-		if resp, err := httpClient.Get(endpoint + "/"); err == nil {
-			resp.Body.Close()
-			if resp.StatusCode == http.StatusOK {
-				ready = true
-				break
-			}
-		}
-		time.Sleep(time.Second)
-	}
-	if !ready {
-		t.Fatalf("rc.%s not ready", version)
-	}
-	request := func(method, path string, body any, result any) {
-		t.Helper()
-		qualityRequest(t, ctx, httpClient, endpoint, method, path, body, result)
-	}
+	node := startQualityNode(t, version, binary, digest, root)
+	defer node.stop()
+	request := node.request
+	endpoint, ctx := node.endpoint, node.ctx
 	// Refuse to write to an existing node/index catalog.
 	var catalog []struct {
 		Index string `json:"index"`
@@ -258,72 +170,16 @@ func runQualityArm(t *testing.T, version, binary, digest string, cases []quality
 	if len(catalog) != 0 {
 		t.Fatal("quality fixture requires a fresh empty node")
 	}
-	mapping := map[string]any{"mappings": map[string]any{"properties": map[string]any{
-		"body": map[string]string{"type": "text", "analyzer": "standard"},
-		"path": map[string]string{"type": "keyword"},
-	}}}
-	for _, index := range []string{"qualitylong", "qualityboundary"} {
-		request("PUT", "/"+index, mapping, nil)
-	}
-	put := func(index, id, body string) {
-		request("PUT", "/"+index+"/_doc/"+id, map[string]string{"path": id + ".md", "body": body}, nil)
-	}
-	// Each padding word is a single standard-analyzer term. With one versus
-	// two query-term occurrences, real length normalization distinguishes
-	// a 1,690-token answer from a 7,000-token distractor.
-	put("qualitylong", "gold", "quartzneedle answerkey "+strings.Repeat("padding ", 1688))
-	put("qualitylong", "long", "quartzneedle quartzneedle decoykey "+strings.Repeat("padding ", 6997))
-	for _, length := range []int{1689, 1690, 1691, 4000, 7000} {
-		put("qualityboundary", fmt.Sprintf("boundary-%d", length), fmt.Sprintf("marker%d verifiedanswer ", length)+strings.Repeat("padding ", length-2))
-	}
-	for _, index := range []string{"qualitylong", "qualityboundary"} {
-		request("POST", "/"+index+"/_refresh", nil, nil)
-	}
+	populateQualityLongIndex(t, node, "qualitylong")
+	populateQualityBoundaries(t, node, "qualityboundary")
 	// Chinese data goes through the release's actual autoindex election,
 	// rather than forcing an analyzer whose presence is under test.
-	corpus := filepath.Join(root, "corpus")
-	if err := os.Mkdir(corpus, 0700); err != nil {
-		t.Fatal(err)
-	}
-	for name, body := range map[string]string{
-		"quota.md":     "# GPU 配额管理\n\n工作空间的显卡申请需要资源负责人审批，确认配额后由管理员发放计算资源。普通用户不能修改节点调度策略。生产系统需要记录操作流水和权限变更。",
-		"network.md":   "# 网络故障处理\n\n集群网络出现丢包时应检查交换机端口和网卡错误计数。发现链路异常后应隔离故障节点，然后检查网络拓扑、路由策略以及防火墙配置。",
-		"retention.md": "# 日志归档制度\n\n业务日志保存三十天，安全审计日志保存一年。日志管理员需要定期检查归档任务是否成功，不能未经授权删除审计记录。",
-	} {
-		if err := os.WriteFile(filepath.Join(corpus, name), []byte(body), 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	build := exec.CommandContext(ctx, binary, "autoindex", corpus, "--url", endpoint, "--prefix", "qualityzh", "--state-dir", filepath.Join(root, "autoindex"), "--workers", "1", "--no-semantic", "--progress", "none", "--disable-feedback")
-	build.Dir, build.Env = root, env
-	if err := build.Run(); err != nil {
-		t.Fatalf("rc.%s autoindex: %v", version, err)
-	}
-	request("GET", "/_cat/indices?format=json&h=index", nil, &catalog)
-	found := 0
-	for _, row := range catalog {
-		if strings.HasPrefix(row.Index, "qualityzh") {
-			if row.Index != "qualityzh-docs" {
-				t.Fatalf("unexpected fixture index %q", row.Index)
-			}
-			found++
-		}
-	}
-	if found != 1 {
-		t.Fatal("missing exact Chinese fixture index")
-	}
-	var analysis struct {
-		Tokens []struct {
-			Token string `json:"token"`
-		} `json:"tokens"`
-	}
-	request("POST", "/qualityzh-docs/_analyze", map[string]string{"field": "body", "text": "报销流程需要主管审批"}, &analysis)
-	hasBigram := false
-	for _, token := range analysis.Tokens {
-		hasBigram = hasBigram || token.Token == "报销"
-	}
+	corpus := writeQualityCorpus(t, root)
+	node.autoindex(corpus, "qualityzh", "autoindex", false)
+	node.requireIndex("qualityzh", "qualityzh-docs")
+	hasBigram := node.hasBigram("qualityzh-docs")
 	if hasBigram != (version == "105") {
-		t.Fatalf("rc.%s unexpected fresh-index analyzer: %+v", version, analysis.Tokens)
+		t.Fatalf("rc.%s unexpected fresh-index analyzer bigram=%t", version, hasBigram)
 	}
 	t.Logf("rc.%s binary_sha256=%s cjk_bigram=%t", version, digest, hasBigram)
 	observations := make(map[string]qualityObservation, len(cases))

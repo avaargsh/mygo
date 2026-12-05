@@ -299,11 +299,50 @@ that denominator. The report contains hit counts and MRR@10, with
 no-answer empty-result counts separately. A first-ranked filename with
 the wrong passage is not sufficient.
 
-The rc.105 upgrade remains a separate decision: the production adapter
-and default Preview smoke release are unchanged. Existing rc.103
-segments/analyzers are not validated by this fresh-index test. Do not
-reuse an old index or assume `autoindex --fresh` elects a new analyzer;
-see [upstream #3841](https://github.com/xerj-org/xerj/issues/3841).
-Build a new generation, compare authorized source identities and quality,
-verify analyzer settings, and retain the old version's isolated data for
-rollback. There is no automatic migration or cleanup in this test.
+### Offline migration and rollback acceptance
+
+The same pinned script also requires `TestRetrievalMigrationLive` and its
+negative inventory and candidate-gate tests. The acceptance uses only
+generated fixture data. It builds a baseline with rc.103, waits for a
+successful SIGTERM shutdown, fingerprints relative paths and file bytes,
+and copies the offline data directory into a fresh disposable candidate
+root. The retained rc.103 directory is never opened by rc.105.
+
+The gate exercises these phases on actual nodes:
+
+1. Establish the rc.103 baseline, including a positive long-field control.
+2. Open the cloned data directory with rc.105. Legacy CJK analysis and
+   incorrect long-field ranking remain.
+3. Reingest the same prefix with `--fresh` and a new autoindex state
+   directory. The legacy analyzer remains; reject the candidate, as in
+   [upstream #3841](https://github.com/xerj-org/xerj/issues/3841).
+4. Restore a separate copy of the retained snapshot after the rejection
+   and verify the original ordered hits and source inventory using rc.103.
+5. Retry rc.105 on its isolated copy, create a fresh Chinese index prefix
+   and a fresh long-field index. Require five answer-bearing Chinese
+   queries at rank 1, the long-field answer at rank 1 and the no-answer
+   control to return no hits. Old indices in the clone must still return
+   their previous results.
+6. Stop and restart rc.105; verify the accepted new index reproduces the
+   same observations and citations.
+7. Restore another copy of the retained rc.103 snapshot, reproducing the
+   original ordered results, including the positive long-field control.
+   Require the retained snapshot and source corpus content fingerprints
+   to remain unchanged.
+
+The fixture expects exactly three files, each with one file record and
+one byte-exact section record. It checks the exact index, path, sole
+alias, metadata/section file and run IDs, locator, line range and body
+bytes; source file IDs and body hashes must survive reindex/restore.
+This specialized oracle intentionally does not extend the production
+`TextIndexVerifier` to arbitrary Markdown or multi-section documents.
+
+The rc.105 upgrade remains a separate decision: the production adapter,
+default Preview smoke release and Manager's fail-closed generation
+semantics are unchanged. The acceptance demonstrates cold copy/restore
+of small disposable directories, not a production backup mechanism,
+live snapshots, power-loss safety, automatic cutover, background index
+migration or production rollback. Do not start rc.103 against data
+written by rc.105. Keep the approved original data until a separately
+verified new generation has been selected; rollback requires an explicit
+restoration of a compatible old snapshot.
