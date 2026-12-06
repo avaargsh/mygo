@@ -90,6 +90,39 @@ def main() -> None:
     fixtures = next((i for i, line in enumerate(real) if line.strip() == "- name: Download and verify pinned real-model fixtures"), -1)
     if guard < 0 or fixtures < 0 or guard >= fixtures:
         fail("exact candidate verification must precede model fixture downloads")
+    ranking = next((i for i, line in enumerate(real)
+                    if line.strip() == "- name: Compare pinned XERJ ranking and Chinese search"), -1)
+    model = next((i for i, line in enumerate(real)
+                  if line.strip() == "- name: Run real Search to Chat to archive inference"), -1)
+    upgrade = next((i for i, line in enumerate(real)
+                    if line.strip() == "- name: Exercise cold-copy XERJ upgrade and snapshot restore"), -1)
+    candidate_model = next((i for i, line in enumerate(real)
+                           if line.strip() == "- name: Run rc.105 real Search to Chat to archive inference"), -1)
+    provenance = next((i for i, line in enumerate(real)
+                       if line.strip() == "- name: Record exact run provenance"), -1)
+    if not fixtures < ranking < upgrade < model < candidate_model < provenance:
+        fail("ranking, upgrade, baseline inference and candidate inference must run sequentially")
+    for required in (
+        "bash apps/workspace/smoke-search-xerj-upgrade-linux.sh",
+        "xerj-upgrade-smoke.log",
+        "xerj_upgrade_step_outcome=",
+        "rc105_real_model_step_outcome=",
+        '"$work/xerj-rc105" "$llama" "$work/qwen2.5-0.5b-instruct-q4_0.gguf" rc.105',
+        "real-model-rc105-smoke.log",
+        "service-logs-rc105",
+    ):
+        if required not in real_text:
+            fail(f"upgrade or candidate model evidence missing {required}")
+    for required in (
+        "bash apps/workspace/smoke-search-xerj-ranking-linux.sh",
+        '"$work/xerj" "$work/xerj-rc105"',
+        "xerj-ranking-smoke.log",
+        "xerj_ranking_step_outcome=",
+        "52917124e506d9d25eaa0d8386c094f18a599fdd29a17b8c7c0bb2dd9ba21144",
+        "78175bbee92c44be38634b3ec86da6fcb4efb532cdf00d96a5f8fcdd3c9f0921",
+    ):
+        if required not in real_text:
+            fail(f"paired XERJ candidate evidence missing {required}")
     if "bash apps/workspace/verify-real-model-candidate.sh" not in real_text:
         fail("real-model job does not execute the shared candidate guard")
     if GITHUB_SHA_EXPRESSION not in real_text:
@@ -117,6 +150,8 @@ def main() -> None:
         "apps/workspace/verify-real-model-candidate.sh",
         "apps/workspace/test-verify-real-model-candidate.sh",
         "apps/workspace/test-real-model-workflow-wiring.py",
+        "apps/workspace/smoke-search-xerj-ranking-linux.sh",
+        "apps/workspace/smoke-search-xerj-upgrade-linux.sh",
         "apps/workspace/probe-installed-search-linux.py",
         "apps/workspace/test-installed-model-fixture.py",
     ):
@@ -127,7 +162,7 @@ def main() -> None:
         fail("real-model evidence upload is not retained on failures")
     if not any("mygo-real-model-evidence/" in line for line in real):
         fail("real-model evidence artifact path is missing")
-    print("PASS: real-model dispatch/push/stacked PR gates, identity guard, installed fixture and evidence wiring")
+    print("PASS: real-model dispatch/push/stacked PR gates, identity guard, installed fixture, paired XERJ ranking/upgrade, dual model and evidence wiring")
 
 
 if __name__ == "__main__":

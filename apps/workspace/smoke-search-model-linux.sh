@@ -2,10 +2,16 @@
 # Opt-in, Linux x64 only. Uses trusted, already installed fixture binaries and
 # weights; never downloads, installs, or operates on a user's corpus.
 set -euo pipefail
-if [[ $# != 3 ]]; then
-  echo 'Usage: bash apps/workspace/smoke-search-model-linux.sh XERJ LLAMA_SERVER QWEN_GGUF' >&2
+if [[ $# != 3 && $# != 4 ]]; then
+  echo 'Usage: bash apps/workspace/smoke-search-model-linux.sh XERJ LLAMA_SERVER QWEN_GGUF [rc.103|rc.105]' >&2
   exit 2
 fi
+version=${4-rc.103}
+case "$version" in
+  rc.103) xerj_sha=925eb8ea41c37e26a69b60e862c1cb20476de730015a1defef0795e2da9b80e2 ;;
+  rc.105) xerj_sha=78175bbee92c44be38634b3ec86da6fcb4efb532cdf00d96a5f8fcdd3c9f0921 ;;
+  *) echo 'Unsupported XERJ fixture version' >&2; exit 2 ;;
+esac
 xerj=$(realpath "$1")
 llama=$(realpath "$2")
 model=$(realpath "$3")
@@ -13,7 +19,9 @@ cd "$(dirname "$0")/../.."
 test "$(uname -s)" = Linux
 test "$(uname -m)" = x86_64
 export CGO_ENABLED=1 GOTOOLCHAIN=local GOPROXY=off
-printf '%s  %s\n' 925eb8ea41c37e26a69b60e862c1cb20476de730015a1defef0795e2da9b80e2 "$xerj" 412a1711a9d50284dd4fd36a699ea52932e90bf4d5d9a8dd60dd38c1e10202ec "$llama" 7671c0c304e6ce5a7fc577bcb12aba01e2c155cc2efd29b2213c95b18edaf6ed "$model" | sha256sum -c -
+printf '%s  %s\n' "$xerj_sha" "$xerj" 412a1711a9d50284dd4fd36a699ea52932e90bf4d5d9a8dd60dd38c1e10202ec "$llama" 7671c0c304e6ce5a7fc577bcb12aba01e2c155cc2efd29b2213c95b18edaf6ed "$model" | sha256sum -c -
+test "$("$xerj" --version)" = "xerj v1.0.0-$version"
+echo "Combined fixture XERJ: $version"
 export GOMODCACHE="$(go env GOMODCACHE)" GOCACHE="$(go env GOCACHE)"
 tmp=$(mktemp -d)
 xp=
@@ -96,7 +104,10 @@ if rows != [sys.argv[1]]:
     sys.exit("unexpected synthetic fixture index catalog")
 ' "$index"
 export MYGO_COMBINED_XERJ_ENDPOINT="$endpoint" MYGO_COMBINED_XERJ_INDEX="$index" MYGO_COMBINED_MODEL_BASE="http://127.0.0.1:$modelport" MYGO_COMBINED_MODEL_KEY="$key"
+package=github.com/egoist/mygo/apps/workspace/cmd/mygo
 (
   cd apps/workspace/cmd/mygo
-  "$tmp/workspace.test" -test.v -test.count=1 -test.timeout=3m -test.run '^TestWorkspaceSearchModelCombinedLive$'
-)
+  go tool test2json -p "$package" -t "$tmp/workspace.test" -test.v=test2json -test.count=1 -test.timeout=3m -test.run '^TestWorkspaceSearchModelCombinedLive$'
+) | tee "$tmp/combined-tests.jsonl"
+python3 apps/workspace/check-required-go-tests.py "$tmp/combined-tests.jsonl" \
+  "$package::TestWorkspaceSearchModelCombinedLive"
