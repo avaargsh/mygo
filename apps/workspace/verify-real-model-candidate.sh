@@ -5,6 +5,7 @@ ref=${GITHUB_REF:?GITHUB_REF must be set}
 event=${GITHUB_EVENT_NAME:?GITHUB_EVENT_NAME must be set}
 diagnostics=ci/mygo-real-model-diagnostics-20261204
 stacked=feat/workspace-provider-inference-check-stacked-20261204
+retrieval=test/xerj-retrieval-quality-20261205
 
 reject() {
   echo "$*" >&2
@@ -22,7 +23,8 @@ case "$event" in
     ;;
   pull_request)
     [[ "$ref" =~ ^refs/pull/[1-9][0-9]*/merge$ ]] || reject "expected synthetic PR merge ref"
-    [[ "${GITHUB_BASE_REF:-}" == "$diagnostics" && "${GITHUB_HEAD_REF:-}" == "$stacked" ]] ||
+    [[ ( "${GITHUB_BASE_REF:-}" == "$diagnostics" && "${GITHUB_HEAD_REF:-}" == "$stacked" ) ||
+       ( "${GITHUB_BASE_REF:-}" == "$stacked" && "${GITHUB_HEAD_REF:-}" == "$retrieval" ) ]] ||
       reject "unexpected stacked real-model PR branches"
     [[ -n "${GITHUB_REPOSITORY:-}" && "${EXPECTED_HEAD_REPOSITORY:-}" == "$GITHUB_REPOSITORY" ]] ||
       reject "real-model PR must originate from the same repository"

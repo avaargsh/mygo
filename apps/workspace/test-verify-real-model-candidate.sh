@@ -63,6 +63,15 @@ git -C "$repo" commit -qm "test fixture"
   reject 'wrong head parent' EXPECTED_HEAD="$zero"
   reject 'swapped parents' EXPECTED_BASE="$EXPECTED_HEAD" EXPECTED_HEAD="$base"
   reject 'wrong synthetic merge SHA' EXPECTED_SHA="$zero"
+  # The retrieval-quality candidate is a second exact pair, not a wildcard.
+  export GITHUB_BASE_REF=feat/workspace-provider-inference-check-stacked-20261204
+  export GITHUB_HEAD_REF=test/xerj-retrieval-quality-20261205 GITHUB_REF=refs/pull/37/merge
+  bash "$guard" >/dev/null
+  reject 'retrieval PR on diagnostics base' GITHUB_BASE_REF=ci/mygo-real-model-diagnostics-20261204
+  reject 'provider PR on retrieval base' GITHUB_HEAD_REF=feat/workspace-provider-inference-check-stacked-20261204
+  reject 'retrieval fork PR' EXPECTED_HEAD_REPOSITORY=untrusted/mygo
+  reject 'retrieval wrong parent' EXPECTED_HEAD="$zero"
+  reject 'retrieval direct ref' GITHUB_REF=refs/pull/37/head
   git switch -q --detach "$EXPECTED_HEAD"
   reject 'direct head instead of synthetic merge' EXPECTED_SHA="$EXPECTED_HEAD"
 )

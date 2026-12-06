@@ -11,6 +11,7 @@ WORKFLOW = Path(__file__).resolve().parents[2] / ".github" / "workflows" / "work
 DIAGNOSTICS_BRANCH = "ci/mygo-real-model-diagnostics-20261204"
 MODEL_BRANCH = "fix/workspace-model-endpoint-port"
 STACKED_BRANCH = "feat/workspace-provider-inference-check-stacked-20261204"
+RETRIEVAL_BRANCH = "test/xerj-retrieval-quality-20261205"
 GITHUB_SHA_EXPRESSION = "EXPECTED_SHA: $" + "{{ github.sha }}"
 
 
@@ -60,6 +61,13 @@ def main() -> None:
     )
     if DIAGNOSTICS_BRANCH not in pull_request_branches:
         fail("diagnostics branch is not included as a stacked PR base")
+    if STACKED_BRANCH not in pull_request_branches:
+        fail("provider branch is not included as retrieval PR base")
+    gate_path = WORKFLOW.with_name("workspace-gate.yml")
+    gate_lines = gate_path.read_text(encoding="utf-8").splitlines()
+    gate_pr = gate_lines.index("  pull_request:")
+    if any(branch not in gate_lines[gate_pr + 1] for branch in (DIAGNOSTICS_BRANCH, STACKED_BRANCH)):
+        fail("Workspace Gate omits a stacked PR base")
 
     linux = job_block(lines, "linux-amd64")
     real = job_block(lines, "real-model-linux-amd64")
@@ -83,6 +91,14 @@ def main() -> None:
         f"github.base_ref == '{DIAGNOSTICS_BRANCH}'",
     )):
         fail("real-model job must run for the exact same-repository stacked PR")
+    retrieval_clause = next((part for part in condition.split(" || (")
+                             if part.startswith("github.event_name == 'pull_request'")
+                             and f"github.head_ref == '{RETRIEVAL_BRANCH}'" in part), "")
+    if any(term not in retrieval_clause for term in (
+        "github.event.pull_request.head.repo.full_name == github.repository",
+        f"github.base_ref == '{STACKED_BRANCH}'",
+    )):
+        fail("retrieval real-model job must run for the exact same-repository stacked PR")
 
     if "    needs: linux-amd64" not in real:
         fail("real-model job can run without the Linux distribution gate")
@@ -100,9 +116,16 @@ def main() -> None:
                            if line.strip() == "- name: Run rc.105 real Search to Chat to archive inference"), -1)
     provenance = next((i for i, line in enumerate(real)
                        if line.strip() == "- name: Record exact run provenance"), -1)
-    if not fixtures < ranking < upgrade < model < candidate_model < provenance:
+    quality = next((i for i, line in enumerate(real)
+                    if line.strip() == "- name: Verify pinned XERJ retrieval quality and offline migration"), -1)
+    if not fixtures < ranking < upgrade < quality < model < candidate_model < provenance:
         fail("ranking, upgrade, baseline inference and candidate inference must run sequentially")
     for required in (
+        "bash plugins/xerj/smoke-retrieval-quality-linux.sh",
+        "xerj-quality-smoke.log",
+        "xerj_quality_step_outcome=",
+        "xerj-1.0.0-rc.103-x86_64-unknown-linux-musl.tar.gz",
+        "xerj-1.0.0-rc.105-x86_64-unknown-linux-musl.tar.gz",
         "bash apps/workspace/smoke-search-xerj-upgrade-linux.sh",
         "xerj-upgrade-smoke.log",
         "xerj_upgrade_step_outcome=",
@@ -158,6 +181,10 @@ def main() -> None:
         if f"      - '{path}'" not in lines:
             fail(f"PR path filter omits {path}")
 
+    if "      - 'plugins/xerj/**'" not in lines:
+        fail("PR path filter omits retrieval tests")
+    if linux_text.count(f"github.head_ref == '{RETRIEVAL_BRANCH}' && github.base_ref == '{STACKED_BRANCH}'") != 2:
+        fail("retrieval candidate provenance and upload must use the exact PR pair")
     if not any(line.strip() == "if: always()" for line in real):
         fail("real-model evidence upload is not retained on failures")
     if not any("mygo-real-model-evidence/" in line for line in real):
