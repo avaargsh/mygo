@@ -258,3 +258,67 @@ func TestMigrationJournalFailedReopenPreservesHistory(t *testing.T) {
 		t.Fatal("terminal record resumed")
 	}
 }
+
+// A stale in-memory owner must not recreate an absent journal or overwrite
+// another acknowledged history, even though interprocess exclusion is external.
+func TestMigrationJournalRejectsDiskDrift(t *testing.T) {
+	for _, name := range []string{"deleted", "corrupt", "reopened", "symlink", "oversize"} {
+		t.Run(name, func(t *testing.T) {
+			j, path := journalFixture(t)
+			var aliasTarget string
+			switch name {
+			case "deleted":
+				if err := os.Remove(path); err != nil {
+					t.Fatal(err)
+				}
+			case "corrupt":
+				if err := os.WriteFile(path, []byte("corrupt"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			case "reopened":
+				if _, err := OpenMigrationJournal(path, journalIdentity()); err != nil {
+					t.Fatal(err)
+				}
+			case "symlink":
+				aliasTarget = filepath.Join(filepath.Dir(path), "retained.json")
+				if err := os.Rename(path, aliasTarget); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(aliasTarget, path); err != nil {
+					t.Fatal(err)
+				}
+			case "oversize":
+				if err := os.WriteFile(path, []byte(strings.Repeat("x", maxMigrationJournalBytes+1)), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			before, beforeErr := os.ReadFile(path)
+			if name != "deleted" && beforeErr != nil {
+				t.Fatal(beforeErr)
+			}
+			if err := j.Advance(1, MigrationInputsVerified, journalProof()); !errors.Is(err, ErrMigrationJournalUnavailable) {
+				t.Fatalf("disk drift must freeze old owner: %v", err)
+			}
+			after, afterErr := os.ReadFile(path)
+			if name == "deleted" {
+				if !os.IsNotExist(afterErr) {
+					t.Fatalf("deleted record recreated: %v", afterErr)
+				}
+			} else if afterErr != nil || string(before) != string(after) {
+				t.Fatalf("disk record changed: %v", afterErr)
+			}
+			if name == "symlink" {
+				if target, err := os.Readlink(path); err != nil || target != aliasTarget {
+					t.Fatalf("alias replaced: %q %v", target, err)
+				}
+			}
+			r, err := j.Snapshot()
+			if !errors.Is(err, ErrMigrationJournalUnavailable) || len(r.History) != 1 {
+				t.Fatalf("fault state %v %v", r, err)
+			}
+			if err := j.Advance(1, MigrationFailed, journalProof()); !errors.Is(err, ErrMigrationJournalUnavailable) {
+				t.Fatalf("owner not frozen: %v", err)
+			}
+		})
+	}
+}

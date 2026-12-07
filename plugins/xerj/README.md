@@ -435,3 +435,14 @@ create a fresh attempt with new identity and evidence. This journal is not
 yet wired into the live rehearsal or runtime selection. It does not establish
 multi-process exclusion, power-loss durability (no directory fsync), signed
 evidence, crash recovery of external side effects or authorization.
+
+Before each journal replacement, the owner rereads the existing bounded
+regular file and compares its canonical bytes with the last acknowledged
+record. Missing, replaced-with-a-symlink, oversized, changed or corrupt
+records freeze the owner rather than being recreated or overwritten.
+A stale handle cannot overwrite a completed reopen that marked the prior
+attempt INTERRUPTED. This is an observed-history fence, not an atomic
+cross-process compare-and-swap: the owner still requires exclusive access
+to the file and its parent, and concurrent replacement between comparison
+and rename is outside the contract. Snapshot is the last acknowledged
+memory view, not a fresh disk read or authority to proceed.

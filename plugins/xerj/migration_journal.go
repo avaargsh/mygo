@@ -172,6 +172,34 @@ func OpenMigrationJournal(path string, id MigrationIdentity) (*MigrationJournal,
 	if err != nil {
 		return nil, err
 	}
+	raw, err := readMigrationJournalFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var r MigrationRecord
+	if err = json.Unmarshal(raw, &r); err != nil {
+		return nil, err
+	}
+	canonical, err := json.Marshal(r)
+	if err != nil || !bytes.Equal(canonical, raw) {
+		return nil, errors.New("noncanonical or unknown journal data")
+	}
+	if err = validateMigrationRecord(r, id); err != nil {
+		return nil, err
+	}
+	j := &MigrationJournal{path: path, record: r}
+	if !migrationTerminal(r.History[len(r.History)-1].Phase) {
+		r.History = append(r.History, MigrationEntry{Phase: MigrationInterrupted, Reason: "OWNER_RESTARTED"})
+		if err = j.commit(r); err != nil {
+			return nil, err
+		}
+	}
+	return j, nil
+}
+
+// readMigrationJournalFile bounds reads and rejects nonregular or replaced paths.
+// Exclusive ownership is still required: this is not an atomic filesystem CAS.
+func readMigrationJournalFile(path string) ([]byte, error) {
 	info, err := os.Lstat(path)
 	if err != nil {
 		return nil, err
@@ -196,25 +224,7 @@ func OpenMigrationJournal(path string, id MigrationIdentity) (*MigrationJournal,
 	if len(raw) > maxMigrationJournalBytes {
 		return nil, errors.New("journal too large")
 	}
-	var r MigrationRecord
-	if err = json.Unmarshal(raw, &r); err != nil {
-		return nil, err
-	}
-	canonical, err := json.Marshal(r)
-	if err != nil || !bytes.Equal(canonical, raw) {
-		return nil, errors.New("noncanonical or unknown journal data")
-	}
-	if err = validateMigrationRecord(r, id); err != nil {
-		return nil, err
-	}
-	j := &MigrationJournal{path: path, record: r}
-	if !migrationTerminal(r.History[len(r.History)-1].Phase) {
-		r.History = append(r.History, MigrationEntry{Phase: MigrationInterrupted, Reason: "OWNER_RESTARTED"})
-		if err = j.commit(r); err != nil {
-			return nil, err
-		}
-	}
-	return j, nil
+	return raw, nil
 }
 
 // Advance records only the next phase (or failure) against the exact current
@@ -259,7 +269,7 @@ func (j *MigrationJournal) commit(r MigrationRecord) error {
 	if err := validateMigrationRecord(r, j.record.Identity); err != nil {
 		return err
 	}
-	err := replaceMigrationJournal(j.path, r)
+	err := replaceMigrationJournal(j.path, j.record, r)
 	if err != nil {
 		j.fault = true
 		return fmt.Errorf("%w: %v", ErrMigrationJournalUnavailable, err)
@@ -270,7 +280,7 @@ func (j *MigrationJournal) commit(r MigrationRecord) error {
 
 // Sync the file before rename, matching existing manifest persistence. No
 // directory fsync or power-loss guarantee; failures require reconciliation.
-func replaceMigrationJournal(path string, r MigrationRecord) error {
+func replaceMigrationJournal(path string, previous, r MigrationRecord) error {
 	raw, err := json.Marshal(r)
 	if err != nil {
 		return err
@@ -285,6 +295,19 @@ func replaceMigrationJournal(path string, r MigrationRecord) error {
 	defer os.Remove(f.Name())
 	if err = writeMigrationJournalFile(f, raw); err != nil {
 		return err
+	}
+	// Compare the last acknowledged canonical history immediately before
+	// promotion. Never recreate a missing attempt or overwrite newer history.
+	want, err := json.Marshal(previous)
+	if err != nil {
+		return err
+	}
+	current, err := readMigrationJournalFile(path)
+	if err != nil {
+		return err
+	}
+	if !bytes.Equal(current, want) {
+		return errors.New("migration journal changed since last acknowledgment")
 	}
 	return os.Rename(f.Name(), path)
 }
