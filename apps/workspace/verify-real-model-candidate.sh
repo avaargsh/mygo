@@ -22,7 +22,8 @@ case "$event" in
     ;;
   pull_request)
     [[ "$ref" =~ ^refs/pull/[1-9][0-9]*/merge$ ]] || reject "expected synthetic PR merge ref"
-    [[ "${GITHUB_BASE_REF:-}" == "$diagnostics" && "${GITHUB_HEAD_REF:-}" == "$stacked" ]] ||
+    [[ ( "${GITHUB_BASE_REF:-}" == "$diagnostics" && "${GITHUB_HEAD_REF:-}" == "$stacked" ) ||
+       ( "${GITHUB_BASE_REF:-}" == main && "${GITHUB_HEAD_REF:-}" == "$diagnostics" ) ]] ||
       reject "unexpected stacked real-model PR branches"
     [[ -n "${GITHUB_REPOSITORY:-}" && "${EXPECTED_HEAD_REPOSITORY:-}" == "$GITHUB_REPOSITORY" ]] ||
       reject "real-model PR must originate from the same repository"

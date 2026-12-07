@@ -84,6 +84,22 @@ def main() -> None:
     )):
         fail("real-model job must run for the exact same-repository stacked PR")
 
+    preview_clause = next((part for part in condition.split(" || (")
+                           if part.startswith("github.event_name == 'pull_request'")
+                           and f"github.head_ref == '{DIAGNOSTICS_BRANCH}'" in part), "")
+    if any(term not in preview_clause for term in (
+        "github.event.pull_request.head.repo.full_name == github.repository",
+        "github.base_ref == 'main'",
+    )):
+        fail("Preview real-model job must run for the exact same-repository PR")
+    for binding in (
+        "EXPECTED_BASE: $" + "{{ github.event.pull_request.base.sha }}",
+        "EXPECTED_HEAD: $" + "{{ github.event.pull_request.head.sha }}",
+        "EXPECTED_HEAD_REPOSITORY: $" + "{{ github.event.pull_request.head.repo.full_name }}",
+    ):
+        if binding not in real_text:
+            fail(f"Preview real-model guard is missing event binding {binding}")
+
     if "    needs: linux-amd64" not in real:
         fail("real-model job can run without the Linux distribution gate")
     guard = next((i for i, line in enumerate(real) if line.strip() == "- name: Verify exact candidate"), -1)
