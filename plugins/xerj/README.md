@@ -471,3 +471,24 @@ single-use consumption, authorization, durable approval, cutover or rollback.
 Reopening the journal still interrupts every nonterminal phase, invalidating
 prior review bindings. The existing rehearsal does not yet produce these
 phase reports, and the default engine remains rc.103.
+
+### Revalidated migration review
+
+`MigrationPlanSHA256` binds the exact canonical preflight plan, including
+its paths and pins, to the independently expected attempt identity.
+`PrepareRevalidatedMigrationReview` verifies that plan digest, the current
+ready journal and its five report digests, checks disjoint canonical
+directory roots, rehashes the retained baseline, corpus and stopped
+candidate, then repeats the journal review before returning. This is not
+an atomic filesystem snapshot or binary recheck; the trusted owner must
+prove shutdown and keep roots, reports and binaries stable until use.
+The older consistency-only review and approval APIs do not rehash trees.
+
+The opt-in live rehearsal now records the observed input verification,
+verified clone fingerprints, fresh-prefix reindex intent, observed quality
+and source identity, and post-restart/rollback observations into a private
+temporary attempt journal. It obtains a revalidated review after both
+engines stop and logs only the review and candidate digests. Reports are
+in memory and the temporary journal is test-local; this is not a durable
+report store or a real approval. No cutover is executed. The live wiring
+requires a fresh pinned-engine run before it is accepted as real evidence.
