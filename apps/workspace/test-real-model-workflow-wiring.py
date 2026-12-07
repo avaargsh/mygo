@@ -65,6 +65,33 @@ def main() -> None:
     real_text = "\n".join(real)
     linux_text = "\n".join(linux)
 
+    # Both Preview artifact steps must authorize the same exact candidate set.
+    expected_preview_condition = (
+        "if: ${{ success() && ((github.event_name == 'pull_request' && ("
+        "github.head_ref == 'test/workspace-installed-search' || "
+        "github.head_ref == 'fix/workspace-model-endpoint-port'"
+        " || (github.head_ref == 'ci/mygo-real-model-diagnostics-20261204' && "
+        "github.base_ref == 'main')"
+        ") && github.event.pull_request.head.repo.full_name == github.repository) || "
+        "((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && "
+        "(github.ref == 'refs/heads/test/workspace-installed-search' || "
+        "github.ref == 'refs/heads/fix/workspace-model-endpoint-port'))) }}"
+    )
+    for step in (
+        "Record verified Preview candidate provenance",
+        "Upload Preview candidate for manual acceptance (not a release)",
+    ):
+        index = next((i for i, line in enumerate(linux) if line.strip() == f"- name: {step}"), -1)
+        if index < 0 or index + 1 >= len(linux) or linux[index + 1].strip() != expected_preview_condition:
+            fail(f"Preview artifact step has unexpected candidate condition: {step}")
+    for required in (
+        'git rev-parse HEAD^1',
+        'git rev-parse HEAD^2',
+        'sha256sum PREVIEW-PROVENANCE.txt >> SHA256SUMS',
+    ):
+        if required not in linux_text:
+            fail(f"Preview artifact provenance missing {required}")
+
     condition = next((line.strip()[4:].strip() for line in real if line.strip().startswith("if:")), "")
     if not condition:
         fail("real-model job has no explicit execution condition")

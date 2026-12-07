@@ -263,7 +263,7 @@ jobs:
             apps/workspace/cmd/mygo/dist/linux-amd64/GO-BUILD-INFO.txt
           if-no-files-found: error
       - name: Record verified Preview candidate provenance
-        if: ${{ success() && ((github.event_name == 'pull_request' && (github.head_ref == 'test/workspace-installed-search' || github.head_ref == 'fix/workspace-model-endpoint-port') && github.event.pull_request.head.repo.full_name == github.repository) || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/test/workspace-installed-search' || github.ref == 'refs/heads/fix/workspace-model-endpoint-port'))) }}
+        if: ${{ success() && ((github.event_name == 'pull_request' && (github.head_ref == 'test/workspace-installed-search' || github.head_ref == 'fix/workspace-model-endpoint-port' || (github.head_ref == 'ci/mygo-real-model-diagnostics-20261204' && github.base_ref == 'main')) && github.event.pull_request.head.repo.full_name == github.repository) || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/test/workspace-installed-search' || github.ref == 'refs/heads/fix/workspace-model-endpoint-port'))) }}
         working-directory: apps/workspace/cmd/mygo/dist/linux-amd64
         run: |
           set -euo pipefail
@@ -273,10 +273,13 @@ jobs:
           printf 'kind=preview-acceptance-only\ncommit=%s\ntree=%s\nrun_id=%s\nrun_attempt=%s\nevent=%s\ngo=%s\n' \
             "$(git rev-parse HEAD)" "$(git rev-parse 'HEAD^{tree}')" \
             "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_EVENT_NAME" "$(go env GOVERSION)" > PREVIEW-PROVENANCE.txt
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            printf 'base=%s\nhead=%s\n' "$(git rev-parse HEAD^1)" "$(git rev-parse HEAD^2)" >> PREVIEW-PROVENANCE.txt
+          fi
           sha256sum PREVIEW-PROVENANCE.txt >> SHA256SUMS
           sha256sum -c SHA256SUMS
       - name: Upload Preview candidate for manual acceptance (not a release)
-        if: ${{ success() && ((github.event_name == 'pull_request' && (github.head_ref == 'test/workspace-installed-search' || github.head_ref == 'fix/workspace-model-endpoint-port') && github.event.pull_request.head.repo.full_name == github.repository) || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/test/workspace-installed-search' || github.ref == 'refs/heads/fix/workspace-model-endpoint-port'))) }}
+        if: ${{ success() && ((github.event_name == 'pull_request' && (github.head_ref == 'test/workspace-installed-search' || github.head_ref == 'fix/workspace-model-endpoint-port' || (github.head_ref == 'ci/mygo-real-model-diagnostics-20261204' && github.base_ref == 'main')) && github.event.pull_request.head.repo.full_name == github.repository) || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/test/workspace-installed-search' || github.ref == 'refs/heads/fix/workspace-model-endpoint-port'))) }}
         uses: actions/upload-artifact@v4
         with:
           name: mygo-workspace-preview-linux-amd64-${{ github.sha }}-${{ github.run_attempt }}
