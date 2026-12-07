@@ -446,3 +446,28 @@ cross-process compare-and-swap: the owner still requires exclusive access
 to the file and its parent, and concurrent replacement between comparison
 and rename is outside the contract. Snapshot is the last acknowledged
 memory view, not a fresh disk read or authority to proceed.
+
+### Migration review and explicit approval binding
+
+`MigrationPhaseEvidenceSHA256` binds each nonempty report (up to 1 MiB)
+to the independently expected attempt identity, previous revision and
+phase, using a versioned JSON encoding. Use that digest in `Advance`;
+retain the original report bytes separately. READY_FOR_APPROVAL additionally
+requires a digest of the stopped candidate tree. The digest is a caller
+assertion: the helper does not read the candidate or authenticate evidence.
+
+`PrepareMigrationReview` accepts only revision 6 and the five ordered
+reports, rereads the bounded journal from disk, requires exact agreement
+with the acknowledged history and verifies each phase digest. A divergent
+disk record freezes the owner. The returned descriptor binds the attempt,
+revision, journal SHA-256 and candidate SHA-256 into a versioned review
+digest (computed with its review_sha256 field empty). It does not advance
+or persist approval. `CheckMigrationApproval` rechecks that descriptor
+against an explicit APPROVE_RC105 decision, attempt ID, revision and review
+digest. The caller must independently authenticate and authorize the
+reviewer, protect the reports and roots from mutation, and revalidate
+candidate bytes and engine state at use. This is a binding check, not
+single-use consumption, authorization, durable approval, cutover or rollback.
+Reopening the journal still interrupts every nonterminal phase, invalidating
+prior review bindings. The existing rehearsal does not yet produce these
+phase reports, and the default engine remains rc.103.
