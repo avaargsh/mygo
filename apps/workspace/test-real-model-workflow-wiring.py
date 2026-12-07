@@ -36,6 +36,39 @@ def job_block(lines: list[str], name: str) -> list[str]:
     return lines[start:end]
 
 
+def check_installed_search_lanes(lines: list[str]) -> None:
+    gate = '          if [[ "$MYGO_VERIFY_INSTALLED_SEARCH" == true ]]; then'
+    runner = 'xvfb-run -a dbus-run-session -- bash '
+    search = 'apps/workspace/smoke-search-xerj-linux.sh bash '
+    install = 'apps/workspace/smoke-install-linux.sh '
+    lanes = (
+        ('Verify installed user application', 'NO_AT_BRIDGE=0 ',
+         'apps/workspace/cmd/mygo/dist/linux-amd64'),
+        ('Verify apt-installed application', 'MYGO_XERJ_SEARCH_KEYBOARD=1 NO_AT_BRIDGE=0 ',
+         '"${deb%/*}" --deb-installed'),
+    )
+    if lines.count(gate) != len(lanes):
+        fail('installed Search gate must cover exactly the two package lanes')
+    for name, prefix, args in lanes:
+        marker = f'      - name: {name}'
+        starts = [i for i, line in enumerate(lines) if line == marker]
+        if len(starts) != 1:
+            fail(f'missing or duplicate installed acceptance step: {name}')
+        start = starts[0]
+        end = next((i for i in range(start + 1, len(lines))
+                    if lines[i].startswith('      - ')), len(lines))
+        step = lines[start + 1:end]
+        if any(line.startswith(('        if:', '        continue-on-error:')) for line in step):
+            fail(f'installed acceptance step must not be skipped or ignore failure: {name}')
+        if step.count(gate) != 1:
+            fail(f'missing or duplicate installed Search gate in {name}')
+        expected = [gate, '            ' + prefix + runner + search + install + args,
+                    '          else', '            ' + runner + install + args, '          fi']
+        index = step.index(gate)
+        if step[index:index + len(expected)] != expected:
+            fail(f'installed Search command or fallback mismatch in {name}')
+
+
 def main() -> None:
     if not WORKFLOW.is_file():
         fail(f"workflow file not found: {WORKFLOW}")
@@ -91,8 +124,7 @@ def main() -> None:
     if [line.strip() for line in linux if line.strip().startswith(
             "MYGO_VERIFY_INSTALLED_SEARCH:")] != [installed_search_condition]:
         fail("installed Search gate must cover exact migration manual dispatch")
-    if linux_text.count('if [[ "$MYGO_VERIFY_INSTALLED_SEARCH" == true ]]; then') != 2:
-        fail("installed Search gate must cover both archive and Debian acceptance")
+    check_installed_search_lanes(linux)
 
     # Both Preview artifact steps must authorize the same exact candidate set.
     expected_preview_condition = (
