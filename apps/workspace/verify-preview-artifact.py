@@ -42,6 +42,7 @@ def verify(root, expected):
         path = root/name
         require(not path.is_symlink() and path.is_file() and path.stat().st_nlink == 1,
                 'not an independent regular file: '+name)
+        require(path.stat().st_size > 0, 'empty bundle file: '+name)
     hashes = {}
     for line in small_text(root/'SHA256SUMS', 16384).splitlines():
         match = re.fullmatch(r'([0-9a-f]{64}) [ *](.+)', line)

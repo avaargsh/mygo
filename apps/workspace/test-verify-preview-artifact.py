@@ -45,6 +45,37 @@ class PreviewTests(unittest.TestCase):
     def test_valid(self):
         self.check(ok=True)
 
+    def test_empty_payload_even_with_valid_hashes(self):
+        for name in FILES[:3]:
+            with self.subTest(name=name):
+                p = self.root/name
+                original = p.read_bytes()
+                p.write_bytes(b'')
+                self.manifest()
+                try:
+                    self.check()
+                finally:
+                    p.write_bytes(original)
+                    self.manifest()
+
+    def test_hardlinked_payload(self):
+        p = self.root/FILES[0]
+        p.unlink()
+        p.hardlink_to(self.root/FILES[1])
+        self.check()
+
+    def test_wrong_build_toolchain(self):
+        p = self.root/FILES[3]
+        p.write_text(p.read_text().replace('go1.27.4', 'go1.27.3'))
+        self.manifest()
+        self.check()
+
+    def test_cgo_enabled(self):
+        p = self.root/FILES[3]
+        p.write_text(p.read_text().replace('CGO_ENABLED=0', 'CGO_ENABLED=1'))
+        self.manifest()
+        self.check()
+
     def test_tampered_package(self):
         (self.root/FILES[0]).write_bytes(b'tampered')
         self.check()
