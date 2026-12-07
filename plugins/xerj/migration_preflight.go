@@ -30,12 +30,8 @@ var migrationPrefix = regexp.MustCompile(`^[a-z0-9]{1,64}$`)
 // prevent concurrent changes, mount aliases and cross-root links; this is not
 // a filesystem sandbox or an atomic check-and-use protocol.
 func CheckOfflineMigrationPlan(p OfflineMigrationPlan) (OfflineMigrationPlan, error) {
-	if p.FromVersion != "v1.0.0-rc.103" || p.FromSHA256 != "925eb8ea41c37e26a69b60e862c1cb20476de730015a1defef0795e2da9b80e2" ||
-		p.ToVersion != "v1.0.0-rc.105" || p.ToSHA256 != "78175bbee92c44be38634b3ec86da6fcb4efb532cdf00d96a5f8fcdd3c9f0921" {
-		return OfflineMigrationPlan{}, errors.New("unsupported migration direction or expected binary identity")
-	}
-	if !migrationPrefix.MatchString(p.LegacyPrefix) || !migrationPrefix.MatchString(p.FreshPrefix) || p.LegacyPrefix == p.FreshPrefix {
-		return OfflineMigrationPlan{}, errors.New("distinct valid legacy and fresh prefixes required")
+	if err := checkMigrationPlanPins(p); err != nil {
+		return OfflineMigrationPlan{}, err
 	}
 	roots := []*string{&p.BaselineData, &p.CandidateData, &p.RollbackData, &p.Corpus}
 	labels := []string{"baseline", "candidate", "rollback", "corpus"}
@@ -86,4 +82,16 @@ func CheckOfflineMigrationPlan(p OfflineMigrationPlan) (OfflineMigrationPlan, er
 func migrationContains(root, path string) bool {
 	rel, err := filepath.Rel(root, path)
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+// checkMigrationPlanPins is shared by preflight and later review stages.
+func checkMigrationPlanPins(p OfflineMigrationPlan) error {
+	if p.FromVersion != "v1.0.0-rc.103" || p.FromSHA256 != "925eb8ea41c37e26a69b60e862c1cb20476de730015a1defef0795e2da9b80e2" ||
+		p.ToVersion != "v1.0.0-rc.105" || p.ToSHA256 != "78175bbee92c44be38634b3ec86da6fcb4efb532cdf00d96a5f8fcdd3c9f0921" {
+		return errors.New("unsupported migration direction or expected binary identity")
+	}
+	if !migrationPrefix.MatchString(p.LegacyPrefix) || !migrationPrefix.MatchString(p.FreshPrefix) || p.LegacyPrefix == p.FreshPrefix {
+		return errors.New("distinct valid legacy and fresh prefixes required")
+	}
+	return nil
 }

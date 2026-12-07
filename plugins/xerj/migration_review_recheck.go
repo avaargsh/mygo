@@ -30,6 +30,9 @@ func (j *MigrationJournal) PrepareRevalidatedMigrationReview(ctx context.Context
 	if err := ctx.Err(); err != nil {
 		return MigrationReview{}, err
 	}
+	if err := checkMigrationPlanPins(p); err != nil {
+		return MigrationReview{}, err
+	}
 	digest, err := MigrationPlanSHA256(p)
 	if err != nil {
 		return MigrationReview{}, err

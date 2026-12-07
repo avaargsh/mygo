@@ -517,3 +517,30 @@ and external authorization remain mandatory. No atomic cross-process CAS,
 power-loss guarantee, durable report store, actual cutover or rollback
 selection is introduced. Reconcile actual runtime state separately before
 any future external effect; the default remains rc.103.
+
+### Explicit offline runtime target reconciliation
+
+`PrepareMigrationRuntimeTarget` takes an independently expected attempt,
+canonical plan, terminal selection digest and explicit CANDIDATE or ROLLBACK
+choice. It rechecks the historical journal on disk, the pinned release pair
+and distinct prefixes, disjoint canonical roots and baseline/corpus content.
+CANDIDATE additionally requires the stopped rc.105 tree to match the reviewed
+digest. ROLLBACK requires the independently restored rc.103 directory to match
+the retained baseline; it never points the old release at the candidate or
+the retained original. Candidate content drift is not a reason to silently
+select rollback. Both paths require all four isolated roots to exist.
+The journal is rechecked after tree verification. A disk-history mismatch
+freezes the owner. The review revalidation now also repeats the release and
+prefix constraints rather than assuming that matching plan digests prove
+preflight occurred.
+
+The returned descriptor is read-only historical reconciliation evidence.
+Its binary digest is an expected pin, not a measured executable identity;
+its prefix is not an exact verified index or running endpoint. It neither
+consumes a new approval nor launches, binds, switches or stops an engine.
+A reopened selection remains historical, never permission to replay an
+external effect. Independently establish shutdown, exclusive stable roots,
+current authorization, actual executable hash and runtime/index observations
+before any future effect. No automatic fallback, filesystem transaction,
+process supervisor or change to the default rc.103 is introduced. Workspace
+Search still connects to a separately managed local endpoint and exact index.
