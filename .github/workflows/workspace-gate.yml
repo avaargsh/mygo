@@ -48,6 +48,8 @@ jobs:
         run: python3 -B apps/workspace/test-preview-producer-contract.py
       - name: Test required Go evidence checker
         run: python3 -B apps/workspace/test-check-required-go-tests.py
+      - name: Test real-model workflow wiring
+        run: python3 apps/workspace/test-real-model-workflow-wiring.py
       - uses: actions/setup-go@v6
         with:
           go-version: '1.27.4'
