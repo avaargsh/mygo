@@ -124,6 +124,16 @@ def main() -> None:
             "        run: python3 -B apps/workspace/test-check-required-go-tests.py"]:
         fail("Workspace Gate evidence regression must run unconditionally")
 
+    wiring_step = "      - name: Test real-model workflow wiring"
+    if workspace.count(wiring_step) != 1:
+        fail("Workspace Gate must execute its own wiring regression")
+    wiring_index = workspace.index(wiring_step)
+    if (wiring_index <= evidence_index or
+            workspace[wiring_index+1:wiring_index+3] != [
+                "        run: python3 apps/workspace/test-real-model-workflow-wiring.py",
+                "      - uses: actions/setup-go@v6"]):
+        fail("Workspace Gate wiring regression must run before toolchain setup")
+
     linux = job_block(lines, "linux-amd64")
     real = job_block(lines, "real-model-linux-amd64")
     real_text = "\n".join(real)
