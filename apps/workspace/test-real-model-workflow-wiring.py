@@ -103,8 +103,26 @@ def main() -> None:
     gate_path = WORKFLOW.with_name("workspace-gate.yml")
     gate_lines = gate_path.read_text(encoding="utf-8").splitlines()
     gate_pr = gate_lines.index("  pull_request:")
-    if any(branch not in gate_lines[gate_pr + 1] for branch in (DIAGNOSTICS_BRANCH, STACKED_BRANCH, ARTIFACT_BRANCH)):
+    if any(branch not in gate_lines[gate_pr + 1] for branch in (
+            DIAGNOSTICS_BRANCH, STACKED_BRANCH, ARTIFACT_BRANCH, MIGRATION_BRANCH)):
         fail("Workspace Gate omits a stacked PR base")
+    evidence_branch = "fix/go-evidence-lifecycle-20261207"
+    expected_evidence_gate = (
+        "    if: github.event_name != 'pull_request' || "
+        f"github.base_ref != '{MIGRATION_BRANCH}' || "
+        f"(github.head_ref == '{evidence_branch}' && "
+        "github.event.pull_request.head.repo.full_name == github.repository)"
+    )
+    workspace = job_block(gate_lines, "workspace-linux")
+    if workspace.count(expected_evidence_gate) != 1:
+        fail("Workspace Gate must restrict migration-base PRs to the exact evidence candidate")
+    evidence_step = "      - name: Test required Go evidence checker"
+    if workspace.count(evidence_step) != 1:
+        fail("Workspace Gate evidence regression missing or duplicated")
+    evidence_index = workspace.index(evidence_step)
+    if workspace[evidence_index+1:evidence_index+2] != [
+            "        run: python3 -B apps/workspace/test-check-required-go-tests.py"]:
+        fail("Workspace Gate evidence regression must run unconditionally")
 
     linux = job_block(lines, "linux-amd64")
     real = job_block(lines, "real-model-linux-amd64")
