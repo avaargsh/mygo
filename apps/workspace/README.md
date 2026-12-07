@@ -66,6 +66,26 @@ run ID, attempt and Go version) with the trusted Actions run and candidate.
 Checksums alone establish file consistency, not publisher authenticity.
 Do not install an artifact from an unrelated or unverified run.
 
+For a PR Preview artifact, run the offline consistency verifier from a
+trusted checkout of MyGo that includes it, before installing either package.
+Use an already extracted private, stable directory and take the expected
+merge commit, tree, ordered base/head, run ID and attempt from independently
+verified GitHub PR/run records, not from the downloaded bundle:
+
+```sh
+python3 apps/workspace/verify-preview-artifact.py /private/extracted-bundle \
+  --commit "$MERGE_SHA" --tree "$TREE_SHA" --base "$BASE_SHA" --head "$HEAD_SHA" \
+  --run-id "$RUN_ID" --run-attempt "$RUN_ATTEMPT"
+```
+
+Stop on any nonzero exit. The verifier checks exact nonempty regular files,
+SHA256 manifest, PR provenance and recorded clean Go build metadata. It does
+not authenticate signatures, extract archives safely, inspect binary metadata
+directly, protect against concurrent directory changes, or prove that the
+software installs and runs. Use the trusted Actions artifact and complete
+the native/manual acceptance separately. Non-PR bundles use the original
+manual verification process.
+
 Choose one install path (not both):
 
 - System installation: `sudo apt install ./mygo-workspace_0.1.0_amd64.deb`
