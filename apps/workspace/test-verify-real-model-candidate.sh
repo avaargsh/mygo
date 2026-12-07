@@ -72,6 +72,12 @@ git -C "$repo" commit -qm "test fixture"
   reject 'retrieval fork PR' EXPECTED_HEAD_REPOSITORY=untrusted/mygo
   reject 'retrieval wrong parent' EXPECTED_HEAD="$zero"
   reject 'retrieval direct ref' GITHUB_REF=refs/pull/37/head
+  # Preserve the exact Preview PR pair after integrating upstream.
+  GITHUB_BASE_REF=main GITHUB_HEAD_REF=ci/mygo-real-model-diagnostics-20261204 \
+    GITHUB_REF=refs/pull/34/merge bash "$guard" >/dev/null
+  reject 'Preview fork PR' GITHUB_BASE_REF=main GITHUB_HEAD_REF=ci/mygo-real-model-diagnostics-20261204 EXPECTED_HEAD_REPOSITORY=untrusted/mygo
+  reject 'Preview wrong base' GITHUB_BASE_REF=other GITHUB_HEAD_REF=ci/mygo-real-model-diagnostics-20261204
+  reject 'Preview wrong parent' GITHUB_BASE_REF=main GITHUB_HEAD_REF=ci/mygo-real-model-diagnostics-20261204 EXPECTED_HEAD="$zero"
   git switch -q --detach "$EXPECTED_HEAD"
   reject 'direct head instead of synthetic merge' EXPECTED_SHA="$EXPECTED_HEAD"
 )
