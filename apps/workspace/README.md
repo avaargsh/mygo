@@ -2004,3 +2004,16 @@ producer to reject a wrong commit, a changed payload and disabled installed
 Search acceptance. Workspace Gate runs this regression in addition to the
 existing verifier unit suite. It does not build, install or authenticate a
 real Preview package or expand artifact upload/release eligibility.
+
+### Required Go test evidence lifecycle
+
+The shared `check-required-go-tests.py` now requires a package start, one
+ordered run/pass pair for every named required test (including explicitly
+listed subtests), and a successful package terminal event after those
+tests. Truncated, duplicate, out-of-order and failed/skipped required
+lifecycles are rejected. Interleaved packages and skips of unrequired
+tests remain supported. The regression covers both complete and malformed
+JSON event sequences. The checker is a consistency gate for trusted logs,
+not authentication, freshness or proof against fabricated events; callers
+must still preserve the actual command exit status, use uncached execution,
+and retain exact candidate provenance. Workspace Gate runs its regression.
