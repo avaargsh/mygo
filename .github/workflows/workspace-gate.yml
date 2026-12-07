@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main, feat/xerj-local-retrieval]
   push:
-    branches: [main, feat/workspace-m0-foundation, test/workspace-native-smoke, feat/xerj-local-retrieval, test/workspace-search-entry]
+    branches: [main, feat/workspace-m0-foundation, test/workspace-native-smoke, feat/xerj-local-retrieval, test/workspace-search-entry, fix/workspace-model-endpoint-port]
   workflow_dispatch:
 
 permissions:
@@ -23,6 +23,24 @@ jobs:
       GOTOOLCHAIN: local
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify tested source
+        env:
+          EXPECTED_SHA: ${{ github.sha }}
+          EVENT_NAME: ${{ github.event_name }}
+          EXPECTED_BASE: ${{ github.event.pull_request.base.sha }}
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          if [ "$EVENT_NAME" = pull_request ]; then
+            test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+            test "$(git rev-parse HEAD^2)" = "$EXPECTED_HEAD"
+          fi
+          printf 'commit=%s tree=%s\n' "$(git rev-parse HEAD)" "$(git rev-parse 'HEAD^{tree}')"
       - uses: actions/setup-go@v6
         with:
           go-version: '1.27.4'
@@ -56,7 +74,7 @@ jobs:
       - name: Test workspace packages
         run: xvfb-run -a dbus-run-session -- go test -count=1 ./apps/workspace/...
       - name: Test Search on a pinned installed XERJ
-        if: github.ref == 'refs/heads/test/workspace-search-entry' || github.ref == 'refs/heads/main'
+        if: github.event_name == 'pull_request' || github.ref == 'refs/heads/test/workspace-search-entry' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/fix/workspace-model-endpoint-port'
         run: xvfb-run -a dbus-run-session -- bash apps/workspace/smoke-search-xerj-linux.sh
       - name: Race detection
         run: go test -race -count=1 ./apps/workspace/core ./apps/workspace/adapters/model ./apps/workspace/adapters/system ./apps/workspace/cmd/mygo
@@ -69,4 +87,9 @@ jobs:
       - name: Run workspace native E2E
         env:
           MYGO_E2E: 1
-        run: xvfb-run -a dbus-run-session -- go test -v -count=1 -timeout=5m -run '^TestWorkspaceNative' ./internal/e2e
+        run: |
+          set -o pipefail
+          xvfb-run -a dbus-run-session -- go test -json -count=1 -timeout=5m -run '^TestWorkspaceNative' ./internal/e2e | tee "$RUNNER_TEMP/workspace-native-tests.jsonl"
+          python3 apps/workspace/check-required-go-tests.py "$RUNNER_TEMP/workspace-native-tests.jsonl" \
+            github.com/egoist/mygo/internal/e2e::TestWorkspaceNativePTY \
+            github.com/egoist/mygo/internal/e2e::TestWorkspaceNativeTwoWebViews
