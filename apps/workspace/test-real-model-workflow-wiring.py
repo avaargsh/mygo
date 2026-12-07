@@ -78,6 +78,22 @@ def main() -> None:
     real_text = "\n".join(real)
     linux_text = "\n".join(linux)
 
+    # Exact manual migration diagnostics must exercise installed Search in
+    # both package formats without broadening Preview upload authorization.
+    installed_search_condition = (
+        "MYGO_VERIFY_INSTALLED_SEARCH: ${{ github.event_name == 'pull_request'"
+        " || github.ref == 'refs/heads/main'"
+        " || github.ref == 'refs/heads/test/workspace-installed-search'"
+        " || github.ref == 'refs/heads/fix/workspace-model-endpoint-port'"
+        " || (github.event_name == 'workflow_dispatch' && "
+        f"github.ref == 'refs/heads/{MIGRATION_BRANCH}') }}}}"
+    )
+    if [line.strip() for line in linux if line.strip().startswith(
+            "MYGO_VERIFY_INSTALLED_SEARCH:")] != [installed_search_condition]:
+        fail("installed Search gate must cover exact migration manual dispatch")
+    if linux_text.count('if [[ "$MYGO_VERIFY_INSTALLED_SEARCH" == true ]]; then') != 2:
+        fail("installed Search gate must cover both archive and Debian acceptance")
+
     # Both Preview artifact steps must authorize the same exact candidate set.
     expected_preview_condition = (
         "if: ${{ success() && ((github.event_name == 'pull_request' && ("
