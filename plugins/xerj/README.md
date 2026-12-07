@@ -406,3 +406,32 @@ retained. These are fixture-specific admission checks, not a general
 relevance benchmark, authenticated receipt, runtime publication gate or
 permission to cut over. Re-run the pinned engine rehearsal before claiming
 the revised gate has passed on real data.
+
+### Migration attempt status journal
+
+`CreateMigrationJournal(path, identity)` creates a private single-attempt
+record exclusively. Supply a distinct attempt ID and independently approved
+plan, baseline and corpus SHA-256 digests. Keep the journal outside engine and
+corpus roots in an exclusively owned state directory. The journal is not a
+global attempt registry; the owner must prevent ID reuse across paths.
+
+`Advance(expectedRevision, next, evidenceSHA)` records exactly the next
+phase: PLANNED → INPUTS_VERIFIED → SNAPSHOT_COPIED → REINDEXING →
+QUALITY_VERIFIED → READY_FOR_APPROVAL. FAILED is an explicit terminal outcome;
+the evidence digest may identify the failure report. REINDEXING records
+intent, not completion. Digests identify caller-supplied evidence, not proof
+that operations happened or were authenticated. The revision is the number
+of persisted entries. Writes sync the temporary file before same-directory
+rename and acknowledge only after success. A write fault freezes the owner;
+`Snapshot` returns the last acknowledged history and the fault.
+
+After stopping the previous owner, `OpenMigrationJournal` requires the
+independently expected identity and validates the bounded canonical JSON and
+entire phase history. Every nonterminal phase, including READY_FOR_APPROVAL,
+becomes INTERRUPTED before return; terminal history remains unchanged.
+Never replay a prior phase, silently recreate a missing/corrupt file or infer
+cutover approval. Reconcile actual engine and snapshot state, then explicitly
+create a fresh attempt with new identity and evidence. This journal is not
+yet wired into the live rehearsal or runtime selection. It does not establish
+multi-process exclusion, power-loss durability (no directory fsync), signed
+evidence, crash recovery of external side effects or authorization.
