@@ -364,8 +364,27 @@ These helpers assume exclusively controlled, stable canonical paths; they
 are not an atomic filesystem snapshot, link/mount sandbox, permission
 backup, resource quota or signed receipt. The caller must prove shutdown,
 prevent concurrent changes, revalidate at use, and independently verify
-real engine behavior. The current live rehearsal reuses the fingerprint
-helper; it does not yet call the complete preflight/evidence API because
-its copy helper requires a nonexistent destination rather than a checked
-empty directory. No automatic copy, cutover, rollback or default engine
-version change is introduced.
+real engine behavior. The live rehearsal now creates empty destination
+roots and calls the input evidence API before the first clone. It uses the
+same Linux copy helper for candidate and both rollback copies. These wiring
+changes require re-running the pinned live rehearsal; they are not new
+real-engine acceptance evidence.
+
+### Staged offline snapshot copy (Linux)
+
+`CopyOfflineMigrationSnapshot(ctx, source, destination, expectedSHA)` requires
+disjoint, exclusively owned stable roots and an existing empty destination.
+The caller supplies the independently approved retained snapshot digest.
+The helper validates the source before copying, copies regular bytes and
+directory structure into a private sibling staging directory, verifies
+the staged tree and rechecks the source and empty target before promotion.
+Files are created with private permissions; permissions, timestamps and
+other metadata are not preserved. On failure it removes only its own
+staging directory and reports cleanup errors. The checked empty target is
+removed immediately before rename; a failed rename attempts to restore an
+empty directory and reports any restoration error. There is an absent-target
+window, not an atomic replacement of the existing directory. A process crash
+can leave an absent target or staging residue; inspect explicitly before
+retrying. No concurrent writers, mount aliases, cross-root links, automatic
+engine launch, cutover, rollback selection, power-loss durability or
+production backup guarantee is supported. The default engine is unchanged.

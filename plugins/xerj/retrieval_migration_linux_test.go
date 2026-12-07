@@ -54,7 +54,23 @@ func TestRetrievalMigrationLive(t *testing.T) {
 	// Copy only after clean process exit, never use a live data-dir copy and
 	// never point the newer binary at the retained rc.103 directory.
 	snapshotSHA := migrationTreeSHA(t, oldData)
-	copyMigrationSnapshot(t, oldData, candidateData, snapshotSHA)
+	for _, target := range []string{candidateData, rollbackData} {
+		if err := os.Mkdir(target, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	plan := OfflineMigrationPlan{
+		FromVersion: "v1.0.0-rc.103", FromSHA256: qualityRC103SHA,
+		ToVersion: "v1.0.0-rc.105", ToSHA256: qualityRC105SHA,
+		BaselineData: oldData, CandidateData: candidateData,
+		RollbackData: rollbackData, Corpus: corpus,
+		LegacyPrefix: legacyPrefix, FreshPrefix: freshPrefix,
+	}
+	inputs, err := VerifyOfflineMigrationInputs(context.Background(), plan, oldBinary, newBinary, snapshotSHA, corpusSHA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	copyMigrationSnapshot(t, inputs.Plan.BaselineData, inputs.Plan.CandidateData, inputs.BaselineSHA256)
 	t.Logf("offline snapshot sha256=%s", snapshotSHA)
 	candidate := startQualityNode(t, "105", newBinary, qualityRC105SHA, candidateRoot)
 	opened := observeMigration(t, candidate, "rc105-opened-clone", legacyPrefix, legacyIndex, legacyLong)
@@ -81,7 +97,11 @@ func TestRetrievalMigrationLive(t *testing.T) {
 	// a verifier error while the old search service stays untested.
 	candidate.stop()
 	failureRollback := t.TempDir()
-	copyMigrationSnapshot(t, oldData, filepath.Join(failureRollback, "data"), snapshotSHA)
+	failureData := filepath.Join(failureRollback, "data")
+	if err := os.Mkdir(failureData, 0700); err != nil {
+		t.Fatal(err)
+	}
+	copyMigrationSnapshot(t, oldData, failureData, snapshotSHA)
 	failedRestore := startQualityNode(t, "103", oldBinary, qualityRC103SHA, failureRollback)
 	if got := observeMigration(t, failedRestore, "rc103-restored-after-rejection", legacyPrefix, legacyIndex, legacyLong); !reflect.DeepEqual(baseline, got) {
 		t.Fatal("rollback after rejected migration changed baseline search")
@@ -384,16 +404,11 @@ func migrationTreeSHA(t *testing.T, root string) string {
 
 func copyMigrationSnapshot(t *testing.T, source, destination, expectedSHA string) {
 	t.Helper()
-	if _, err := os.Lstat(destination); !os.IsNotExist(err) {
-		t.Fatal("snapshot destination must not exist")
-	}
-	if migrationTreeSHA(t, source) != expectedSHA {
-		t.Fatal("snapshot changed before copy")
-	}
-	if err := os.CopyFS(destination, os.DirFS(source)); err != nil {
+	got, err := CopyOfflineMigrationSnapshot(context.Background(), source, destination, expectedSHA)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if migrationTreeSHA(t, destination) != expectedSHA {
+	if got != expectedSHA || migrationTreeSHA(t, destination) != expectedSHA {
 		t.Fatal("snapshot copy content mismatch")
 	}
 }
