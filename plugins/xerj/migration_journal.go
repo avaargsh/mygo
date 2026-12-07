@@ -19,14 +19,15 @@ import (
 type MigrationPhase string
 
 const (
-	MigrationPlanned          MigrationPhase = "PLANNED"
-	MigrationInputsVerified   MigrationPhase = "INPUTS_VERIFIED"
-	MigrationSnapshotCopied   MigrationPhase = "SNAPSHOT_COPIED"
-	MigrationReindexing       MigrationPhase = "REINDEXING"
-	MigrationQualityVerified  MigrationPhase = "QUALITY_VERIFIED"
-	MigrationReadyForApproval MigrationPhase = "READY_FOR_APPROVAL"
-	MigrationFailed           MigrationPhase = "FAILED"
-	MigrationInterrupted      MigrationPhase = "INTERRUPTED"
+	MigrationPlanned           MigrationPhase = "PLANNED"
+	MigrationInputsVerified    MigrationPhase = "INPUTS_VERIFIED"
+	MigrationSnapshotCopied    MigrationPhase = "SNAPSHOT_COPIED"
+	MigrationReindexing        MigrationPhase = "REINDEXING"
+	MigrationQualityVerified   MigrationPhase = "QUALITY_VERIFIED"
+	MigrationReadyForApproval  MigrationPhase = "READY_FOR_APPROVAL"
+	MigrationSelectionRecorded MigrationPhase = "SELECTION_RECORDED"
+	MigrationFailed            MigrationPhase = "FAILED"
+	MigrationInterrupted       MigrationPhase = "INTERRUPTED"
 )
 
 var ErrMigrationJournalUnavailable = errors.New("migration journal unavailable")
@@ -49,9 +50,10 @@ type MigrationEntry struct {
 	Reason         string         `json:"reason,omitempty"`
 }
 type MigrationRecord struct {
-	Version  int               `json:"version"`
-	Identity MigrationIdentity `json:"identity"`
-	History  []MigrationEntry  `json:"history"`
+	Version   int                 `json:"version"`
+	Identity  MigrationIdentity   `json:"identity"`
+	History   []MigrationEntry    `json:"history"`
+	Selection *MigrationSelection `json:"selection,omitempty"`
 }
 
 // MigrationJournal is a single-attempt status ledger. The owner must keep it
@@ -77,7 +79,7 @@ func validMigrationIdentity(id MigrationIdentity) bool {
 	return migrationAttemptID.MatchString(id.ID) && validMigrationSHA(id.PlanSHA256) && validMigrationSHA(id.BaselineSHA256) && validMigrationSHA(id.CorpusSHA256)
 }
 func migrationTerminal(p MigrationPhase) bool {
-	return p == MigrationFailed || p == MigrationInterrupted
+	return p == MigrationFailed || p == MigrationInterrupted || p == MigrationSelectionRecorded
 }
 func migrationNext(p MigrationPhase) MigrationPhase {
 	switch p {
@@ -99,12 +101,22 @@ func validateMigrationRecord(r MigrationRecord, id MigrationIdentity) error {
 	if r.Version != 1 || r.Identity != id || !validMigrationIdentity(id) || len(r.History) < 1 || len(r.History) > 7 || r.History[0] != (MigrationEntry{Phase: MigrationPlanned}) {
 		return errors.New("invalid migration identity or history")
 	}
+	if (r.Selection != nil) != (r.History[len(r.History)-1].Phase == MigrationSelectionRecorded) {
+		return errors.New("selection and terminal phase mismatch")
+	}
 	for i := 1; i < len(r.History); i++ {
 		prev, entry := r.History[i-1].Phase, r.History[i]
 		if migrationTerminal(prev) {
 			return errors.New("history continues after terminal state")
 		}
-		if entry.Phase == MigrationInterrupted {
+		if entry.Phase == MigrationSelectionRecorded {
+			if prev != MigrationReadyForApproval || i != 6 || entry.Reason != "APPROVAL_CONSUMED" {
+				return errors.New("invalid selection transition")
+			}
+			if err := validateMigrationSelection(r); err != nil {
+				return err
+			}
+		} else if entry.Phase == MigrationInterrupted {
 			if entry.Reason != "OWNER_RESTARTED" || entry.EvidenceSHA256 != "" {
 				return errors.New("invalid interruption record")
 			}
@@ -259,6 +271,10 @@ func (j *MigrationJournal) Snapshot() (MigrationRecord, error) {
 	defer j.mu.Unlock()
 	r := j.record
 	r.History = append([]MigrationEntry(nil), r.History...)
+	if r.Selection != nil {
+		selection := *r.Selection
+		r.Selection = &selection
+	}
 	if j.fault || j.path == "" {
 		return r, ErrMigrationJournalUnavailable
 	}

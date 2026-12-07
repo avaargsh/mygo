@@ -492,3 +492,28 @@ engines stop and logs only the review and candidate digests. Reports are
 in memory and the temporary journal is test-local; this is not a durable
 report store or a real approval. No cutover is executed. The live wiring
 requires a fresh pinned-engine run before it is accepted as real evidence.
+
+### Single-attempt approval consumption and selection record
+
+`RecordMigrationSelection` takes an externally authenticated and authorized
+reviewer identity (a bounded identifier), explicit APPROVE_RC105 decision,
+independently expected attempt identity, canonical plan and original reports.
+It revalidates stopped candidate, retained baseline and corpus bytes,
+checks the approved review digest, then under the owner mutex consumes the
+exact ready revision once. The selection descriptor and SELECTION_RECORDED
+terminal phase are written in the same journal replacement. The descriptor
+retains the review, approval and asserted reviewer; the history entry binds
+their versioned digest. Generic Advance cannot enter this terminal phase.
+Snapshot defensively copies the selection. On reopen the terminal record is
+validated against the preceding ready journal and review digest and is not
+replayed or rewritten. Older unselected records retain their canonical
+version-1 encoding; older readers cannot read the new selected record.
+
+The selection records historical intent only. It is not an active engine
+binding, a global approval registry, a signature, reviewer authentication,
+or a reusable authorization to start or switch an engine. Exclusive stable
+roots, journal and parent ownership, independently established shutdown,
+and external authorization remain mandatory. No atomic cross-process CAS,
+power-loss guarantee, durable report store, actual cutover or rollback
+selection is introduced. Reconcile actual runtime state separately before
+any future external effect; the default remains rc.103.
