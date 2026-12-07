@@ -134,6 +134,24 @@ def main() -> None:
                 "      - uses: actions/setup-go@v6"]):
         fail("Workspace Gate wiring regression must run before toolchain setup")
 
+    installed_step = "      - name: Test Search on a pinned installed XERJ"
+    expected_installed_gate = (
+        "        if: github.event_name == 'pull_request'"
+        " || github.ref == 'refs/heads/test/workspace-search-entry'"
+        " || github.ref == 'refs/heads/main'"
+        " || github.ref == 'refs/heads/fix/workspace-model-endpoint-port'"
+        " || (github.event_name == 'workflow_dispatch' && "
+        f"github.ref == 'refs/heads/{evidence_branch}')"
+    )
+    if workspace.count(installed_step) != 1:
+        fail("Workspace Gate installed Search regression missing or duplicated")
+    installed_index = workspace.index(installed_step)
+    if workspace[installed_index+1:installed_index+4] != [
+            expected_installed_gate,
+            "        run: xvfb-run -a dbus-run-session -- bash apps/workspace/smoke-search-xerj-linux.sh",
+            "      - name: Race detection"]:
+        fail("Workspace Gate installed Search must cover exact evidence manual dispatch")
+
     linux = job_block(lines, "linux-amd64")
     real = job_block(lines, "real-model-linux-amd64")
     real_text = "\n".join(real)
