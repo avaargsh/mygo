@@ -83,7 +83,7 @@ jobs:
       - name: Test workspace packages
         run: xvfb-run -a dbus-run-session -- go test -count=1 ./apps/workspace/...
       - name: Test Search on a pinned installed XERJ
-        if: github.event_name == 'pull_request' || github.ref == 'refs/heads/test/workspace-search-entry' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/fix/workspace-model-endpoint-port'
+        if: github.event_name == 'pull_request' || github.ref == 'refs/heads/test/workspace-search-entry' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/fix/workspace-model-endpoint-port' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fix/go-evidence-lifecycle-20261207')
         run: xvfb-run -a dbus-run-session -- bash apps/workspace/smoke-search-xerj-linux.sh
       - name: Race detection
         run: go test -race -count=1 ./apps/workspace/core ./apps/workspace/adapters/model ./apps/workspace/adapters/system ./apps/workspace/cmd/mygo
