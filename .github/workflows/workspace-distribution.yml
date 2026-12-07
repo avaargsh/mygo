@@ -44,7 +44,7 @@ jobs:
       MYGO_VERIFY_INSTALLED_TERMINAL: '1'
       # Provider first-use/restart acceptance is independent of the XERJ fixture.
       MYGO_VERIFY_INSTALLED_MODEL: '1'
-      MYGO_VERIFY_INSTALLED_SEARCH: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/test/workspace-installed-search' || github.ref == 'refs/heads/fix/workspace-model-endpoint-port' }}
+      MYGO_VERIFY_INSTALLED_SEARCH: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/test/workspace-installed-search' || github.ref == 'refs/heads/fix/workspace-model-endpoint-port' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/feat/xerj-offline-migration-preflight-20261207') }}
     steps:
       - uses: actions/checkout@v7
         with:
