@@ -544,3 +544,21 @@ current authorization, actual executable hash and runtime/index observations
 before any future effect. No automatic fallback, filesystem transaction,
 process supervisor or change to the default rc.103 is introduced. Workspace
 Search still connects to a separately managed local endpoint and exact index.
+
+### Linux acceptance child identity
+
+The disposable dual-release harness now requires HTTP readiness plus a
+point-in-time Linux /proc observation of the directly spawned child: actual
+running executable SHA-256, exact argv (including bind, port and data-dir),
+and a unique IPv4 127.0.0.1 listener inode held by that process. A foreign
+listener, wildcard conflict or ambiguous listener fails readiness. The
+probe is test-only, Linux IPv4/little-endian for the pinned amd64 rehearsal;
+it needs access to its own child's proc files and descriptors. The smoke
+gate also requires the actual child/socket regression and parser regression.
+The regular unit suite runs these tests with a disposable Go test subprocess,
+not an XERJ release. No production process inspection, runtime binding or
+default engine change is introduced. This point-in-time observation does not
+authenticate HTTP responses, prove exclusive socket ownership across all
+processes or pin identity across later requests. The isolated same-owner
+harness and actual per-index query, inventory, restart and rollback checks
+remain necessary. The updated pinned XERJ smoke must be executed separately.
