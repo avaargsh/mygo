@@ -1,0 +1,69 @@
+name: XERJ Migration Integration
+
+on:
+  push:
+    branches:
+      - test/xerj-migration-integration-20261207
+
+permissions:
+  contents: read
+
+concurrency:
+  group: xerj-migration-integration-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  migration:
+    name: Offline migration package regression
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@v7
+      - name: Verify exact stacked candidate
+        env:
+          EXPECTED_PARENT: 2a455dad4da38062c18b86fb0529a39742e2745f
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = "$EXPECTED_PARENT"
+          git diff --quiet HEAD^ HEAD -- ':(exclude).github/workflows/xerj-migration-integration.yml'
+          printf 'candidate_parent=%s\nworkflow_commit=%s\ntree=%s\n' "$EXPECTED_PARENT" "$(git rev-parse HEAD)" "$(git rev-parse 'HEAD^{tree}')"
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.27.4'
+      - name: Verify pinned toolchain and modules
+        run: |
+          set -euo pipefail
+          test "$(go env GOVERSION)" = go1.27.4
+          go version
+          go mod download
+          go mod verify
+      - name: Run XERJ migration integration regressions
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/xerj-migration-evidence"
+          go test -race -count=10 -timeout=20m -json ./plugins/xerj \
+            -run '^(TestOfflineMigration|TestOfflineCopy|TestMigration|TestRevalidatedMigration|TestPinnedMigrationQuality|TestQualityIdentityChild|TestQualityProcessIdentity|TestQualityListenerInodeRejectsAmbiguity)' \
+            | tee "$RUNNER_TEMP/xerj-migration-evidence/migration-tests.jsonl"
+      - name: Vet XERJ package
+        run: go vet ./plugins/xerj
+      - name: Record exact evidence provenance
+        if: always()
+        run: |
+          set -eu
+          mkdir -p "$RUNNER_TEMP/xerj-migration-evidence"
+          {
+            printf 'commit=%s\n' "$(git rev-parse HEAD)"
+            printf 'parent=%s\n' "$(git rev-parse HEAD^)"
+            printf 'tree=%s\n' "$(git rev-parse 'HEAD^{tree}')"
+            printf 'run_id=%s\nrun_attempt=%s\nevent=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_EVENT_NAME"
+            printf 'go=%s\n' "$(go version 2>/dev/null || echo unavailable)"
+          } > "$RUNNER_TEMP/xerj-migration-evidence/provenance.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: xerj-migration-integration-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/xerj-migration-evidence/
+          if-no-files-found: warn
+          retention-days: 14
