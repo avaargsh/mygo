@@ -43,6 +43,8 @@ jobs:
           printf 'commit=%s tree=%s\n' "$(git rev-parse HEAD)" "$(git rev-parse 'HEAD^{tree}')"
       - name: Test offline Preview artifact verifier
         run: python3 -B apps/workspace/test-verify-preview-artifact.py
+      - name: Test Preview producer and verifier contract
+        run: python3 -B apps/workspace/test-preview-producer-contract.py
       - uses: actions/setup-go@v6
         with:
           go-version: '1.27.4'

@@ -1991,3 +1991,16 @@ the most recent 64 entries and preserves active runs while pruning older
 finished ones. It displays execution metadata only. The Run History tab
 can reopen with the saved layout, but its entries are kept in memory and
 start empty after the app restarts.
+
+### Preview producer/consumer contract regression
+
+`python3 -B apps/workspace/test-preview-producer-contract.py` executes the
+provenance step extracted from Workspace Distribution against a disposable
+two-parent Git merge and feeds its generated manifest and provenance to the
+offline verifier. Actual Git, Bash and checksum utilities are used; package
+bytes, Go build metadata and the toolchain version string are synthetic.
+It checks a valid PR fixture, rejects a non-PR bundle, and requires the
+producer to reject a wrong commit, a changed payload and disabled installed
+Search acceptance. Workspace Gate runs this regression in addition to the
+existing verifier unit suite. It does not build, install or authenticate a
+real Preview package or expand artifact upload/release eligibility.
