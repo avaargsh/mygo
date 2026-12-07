@@ -165,11 +165,12 @@ def main() -> None:
         " || github.ref == 'refs/heads/test/workspace-installed-search'"
         " || github.ref == 'refs/heads/fix/workspace-model-endpoint-port'"
         " || (github.event_name == 'workflow_dispatch' && "
-        f"github.ref == 'refs/heads/{MIGRATION_BRANCH}') }}}}"
+        f"(github.ref == 'refs/heads/{MIGRATION_BRANCH}' || "
+        f"github.ref == 'refs/heads/{evidence_branch}')) }}}}"
     )
     if [line.strip() for line in linux if line.strip().startswith(
             "MYGO_VERIFY_INSTALLED_SEARCH:")] != [installed_search_condition]:
-        fail("installed Search gate must cover exact migration manual dispatch")
+        fail("installed Search gate must cover exact migration and evidence manual dispatch")
     check_installed_search_lanes(linux)
 
     # Both Preview artifact steps must authorize the same exact candidate set.
@@ -248,6 +249,10 @@ def main() -> None:
     manual_clause = condition.split(" || (")[0]
     if f"github.ref == 'refs/heads/{MIGRATION_BRANCH}'" not in manual_clause:
         fail("migration candidate is not manually dispatchable")
+    if f"github.ref == 'refs/heads/{evidence_branch}'" not in manual_clause:
+        fail("evidence candidate is not manually dispatchable")
+    if any(evidence_branch in part for part in condition.split(" || (")[1:]):
+        fail("evidence candidate must not authorize real-model push or PR execution")
     if f"github.ref == 'refs/heads/{ARTIFACT_BRANCH}'" in manual_clause:
         fail("artifact verifier must not gain manual real-model authorization")
     if any(f"refs/heads/{MIGRATION_BRANCH}" in part for part in condition.split(" || (")

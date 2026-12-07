@@ -25,7 +25,8 @@ git -C "$repo" commit -qm "test fixture"
   for ref in \
     refs/heads/fix/workspace-model-endpoint-port \
     refs/heads/ci/mygo-real-model-diagnostics-20261204 \
-    refs/heads/feat/xerj-offline-migration-preflight-20261207; do
+    refs/heads/feat/xerj-offline-migration-preflight-20261207 \
+    refs/heads/fix/go-evidence-lifecycle-20261207; do
     EXPECTED_SHA="$base" GITHUB_REF="$ref" bash "$guard" >/dev/null
   done
   EXPECTED_SHA="$base" GITHUB_REF=refs/heads/ci/mygo-real-model-diagnostics-20261204 \
@@ -43,6 +44,9 @@ git -C "$repo" commit -qm "test fixture"
   reject 'mismatched candidate SHA' EXPECTED_SHA="$zero"
   reject 'unsupported event' GITHUB_EVENT_NAME=pull_request_target
   reject 'push on manual-only branch' GITHUB_EVENT_NAME=push GITHUB_REF=refs/heads/fix/workspace-model-endpoint-port
+  reject 'evidence push not authorized' GITHUB_EVENT_NAME=push GITHUB_REF=refs/heads/fix/go-evidence-lifecycle-20261207
+  reject 'evidence manual wrong SHA' GITHUB_REF=refs/heads/fix/go-evidence-lifecycle-20261207 EXPECTED_SHA="$zero"
+  reject 'similar evidence ref not authorized' GITHUB_REF=refs/heads/fix/go-evidence-lifecycle-20261207-other
 
   # Create an actual two-parent merge commit, as GitHub does for the stacked PR.
   git switch -qc feature
@@ -84,6 +88,8 @@ git -C "$repo" commit -qm "test fixture"
   export GITHUB_HEAD_REF=feat/xerj-offline-migration-preflight-20261207 GITHUB_REF=refs/pull/39/merge
   bash "$guard" >/dev/null
   reject 'migration wrong base' GITHUB_BASE_REF=test/xerj-retrieval-quality-20261205
+  reject 'evidence PR not authorized' GITHUB_BASE_REF=feat/xerj-offline-migration-preflight-20261207 GITHUB_HEAD_REF=fix/go-evidence-lifecycle-20261207 GITHUB_REF=refs/pull/40/merge
+  reject 'evidence main PR not authorized' GITHUB_BASE_REF=main GITHUB_HEAD_REF=fix/go-evidence-lifecycle-20261207 GITHUB_REF=refs/pull/40/merge
   reject 'migration wrong head' GITHUB_HEAD_REF=feat/preview-artifact-offline-verifier-20261207
   reject 'migration fork' EXPECTED_HEAD_REPOSITORY=untrusted/mygo
   reject 'migration wrong parent' EXPECTED_BASE="$zero"
