@@ -12,6 +12,8 @@ DIAGNOSTICS_BRANCH = "ci/mygo-real-model-diagnostics-20261204"
 MODEL_BRANCH = "fix/workspace-model-endpoint-port"
 STACKED_BRANCH = "feat/workspace-provider-inference-check-stacked-20261204"
 RETRIEVAL_BRANCH = "test/xerj-retrieval-quality-20261205"
+ARTIFACT_BRANCH = "feat/preview-artifact-offline-verifier-20261207"
+MIGRATION_BRANCH = "feat/xerj-offline-migration-preflight-20261207"
 GITHUB_SHA_EXPRESSION = "EXPECTED_SHA: $" + "{{ github.sha }}"
 
 
@@ -32,6 +34,39 @@ def job_block(lines: list[str], name: str) -> list[str]:
         len(lines),
     )
     return lines[start:end]
+
+
+def check_installed_search_lanes(lines: list[str]) -> None:
+    gate = '          if [[ "$MYGO_VERIFY_INSTALLED_SEARCH" == true ]]; then'
+    runner = 'xvfb-run -a dbus-run-session -- bash '
+    search = 'apps/workspace/smoke-search-xerj-linux.sh bash '
+    install = 'apps/workspace/smoke-install-linux.sh '
+    lanes = (
+        ('Verify installed user application', 'NO_AT_BRIDGE=0 ',
+         'apps/workspace/cmd/mygo/dist/linux-amd64'),
+        ('Verify apt-installed application', 'MYGO_XERJ_SEARCH_KEYBOARD=1 NO_AT_BRIDGE=0 ',
+         '"${deb%/*}" --deb-installed'),
+    )
+    if lines.count(gate) != len(lanes):
+        fail('installed Search gate must cover exactly the two package lanes')
+    for name, prefix, args in lanes:
+        marker = f'      - name: {name}'
+        starts = [i for i, line in enumerate(lines) if line == marker]
+        if len(starts) != 1:
+            fail(f'missing or duplicate installed acceptance step: {name}')
+        start = starts[0]
+        end = next((i for i in range(start + 1, len(lines))
+                    if lines[i].startswith('      - ')), len(lines))
+        step = lines[start + 1:end]
+        if any(line.startswith(('        if:', '        continue-on-error:')) for line in step):
+            fail(f'installed acceptance step must not be skipped or ignore failure: {name}')
+        if step.count(gate) != 1:
+            fail(f'missing or duplicate installed Search gate in {name}')
+        expected = [gate, '            ' + prefix + runner + search + install + args,
+                    '          else', '            ' + runner + install + args, '          fi']
+        index = step.index(gate)
+        if step[index:index + len(expected)] != expected:
+            fail(f'installed Search command or fallback mismatch in {name}')
 
 
 def main() -> None:
@@ -63,16 +98,33 @@ def main() -> None:
         fail("diagnostics branch is not included as a stacked PR base")
     if STACKED_BRANCH not in pull_request_branches:
         fail("provider branch is not included as retrieval PR base")
+    if ARTIFACT_BRANCH not in pull_request_branches:
+        fail("artifact verifier branch is not included as migration PR base")
     gate_path = WORKFLOW.with_name("workspace-gate.yml")
     gate_lines = gate_path.read_text(encoding="utf-8").splitlines()
     gate_pr = gate_lines.index("  pull_request:")
-    if any(branch not in gate_lines[gate_pr + 1] for branch in (DIAGNOSTICS_BRANCH, STACKED_BRANCH)):
+    if any(branch not in gate_lines[gate_pr + 1] for branch in (DIAGNOSTICS_BRANCH, STACKED_BRANCH, ARTIFACT_BRANCH)):
         fail("Workspace Gate omits a stacked PR base")
 
     linux = job_block(lines, "linux-amd64")
     real = job_block(lines, "real-model-linux-amd64")
     real_text = "\n".join(real)
     linux_text = "\n".join(linux)
+
+    # Exact manual migration diagnostics must exercise installed Search in
+    # both package formats without broadening Preview upload authorization.
+    installed_search_condition = (
+        "MYGO_VERIFY_INSTALLED_SEARCH: ${{ github.event_name == 'pull_request'"
+        " || github.ref == 'refs/heads/main'"
+        " || github.ref == 'refs/heads/test/workspace-installed-search'"
+        " || github.ref == 'refs/heads/fix/workspace-model-endpoint-port'"
+        " || (github.event_name == 'workflow_dispatch' && "
+        f"github.ref == 'refs/heads/{MIGRATION_BRANCH}') }}}}"
+    )
+    if [line.strip() for line in linux if line.strip().startswith(
+            "MYGO_VERIFY_INSTALLED_SEARCH:")] != [installed_search_condition]:
+        fail("installed Search gate must cover exact migration manual dispatch")
+    check_installed_search_lanes(linux)
 
     # Both Preview artifact steps must authorize the same exact candidate set.
     expected_preview_condition = (
@@ -139,6 +191,22 @@ def main() -> None:
         "github.base_ref == 'main'",
     )):
         fail("Preview real-model job must run for the exact same-repository PR")
+    migration_clause = next((part for part in condition.split(" || (")
+                             if part.startswith("github.event_name == 'pull_request'")
+                             and f"github.head_ref == '{MIGRATION_BRANCH}'" in part), "")
+    if any(term not in migration_clause for term in (
+        "github.event.pull_request.head.repo.full_name == github.repository",
+        f"github.base_ref == '{ARTIFACT_BRANCH}'",
+    )):
+        fail("migration real-model job must run for the exact same-repository stacked PR")
+    manual_clause = condition.split(" || (")[0]
+    if f"github.ref == 'refs/heads/{MIGRATION_BRANCH}'" not in manual_clause:
+        fail("migration candidate is not manually dispatchable")
+    if f"github.ref == 'refs/heads/{ARTIFACT_BRANCH}'" in manual_clause:
+        fail("artifact verifier must not gain manual real-model authorization")
+    if any(f"refs/heads/{MIGRATION_BRANCH}" in part for part in condition.split(" || (")
+           if part.startswith("github.event_name == 'push'")):
+        fail("migration push must not authorize real-model execution")
     for binding in (
         "EXPECTED_BASE: $" + "{{ github.event.pull_request.base.sha }}",
         "EXPECTED_HEAD: $" + "{{ github.event.pull_request.head.sha }}",

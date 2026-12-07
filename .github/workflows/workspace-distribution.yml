@@ -4,7 +4,7 @@ on:
   push:
     branches: [main, test/workspace-linux-notices, test/workspace-cloud-acceptance, test/workspace-installed-search, fix/workspace-model-endpoint-port, ci/mygo-real-model-diagnostics-20261204]
   pull_request:
-    branches: [main, fix/workspace-model-endpoint-port, ci/mygo-real-model-diagnostics-20261204, feat/workspace-provider-inference-check-stacked-20261204]
+    branches: [main, fix/workspace-model-endpoint-port, ci/mygo-real-model-diagnostics-20261204, feat/workspace-provider-inference-check-stacked-20261204, feat/preview-artifact-offline-verifier-20261207]
     paths:
       - '.github/workflows/workspace-distribution.yml'
       - '.github/workflows/workspace-gate.yml'
@@ -44,7 +44,7 @@ jobs:
       MYGO_VERIFY_INSTALLED_TERMINAL: '1'
       # Provider first-use/restart acceptance is independent of the XERJ fixture.
       MYGO_VERIFY_INSTALLED_MODEL: '1'
-      MYGO_VERIFY_INSTALLED_SEARCH: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/test/workspace-installed-search' || github.ref == 'refs/heads/fix/workspace-model-endpoint-port' }}
+      MYGO_VERIFY_INSTALLED_SEARCH: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/test/workspace-installed-search' || github.ref == 'refs/heads/fix/workspace-model-endpoint-port' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/feat/xerj-offline-migration-preflight-20261207') }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -350,7 +350,7 @@ jobs:
           if-no-files-found: error
   real-model-linux-amd64:
     name: Real XERJ + llama.cpp + Qwen inference
-    if: (github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/fix/workspace-model-endpoint-port' || github.ref == 'refs/heads/ci/mygo-real-model-diagnostics-20261204')) || (github.event_name == 'push' && github.ref == 'refs/heads/ci/mygo-real-model-diagnostics-20261204') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feat/workspace-provider-inference-check-stacked-20261204' && github.base_ref == 'ci/mygo-real-model-diagnostics-20261204') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'test/xerj-retrieval-quality-20261205' && github.base_ref == 'feat/workspace-provider-inference-check-stacked-20261204') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ci/mygo-real-model-diagnostics-20261204' && github.base_ref == 'main')
+    if: (github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/fix/workspace-model-endpoint-port' || github.ref == 'refs/heads/ci/mygo-real-model-diagnostics-20261204' || github.ref == 'refs/heads/feat/xerj-offline-migration-preflight-20261207')) || (github.event_name == 'push' && github.ref == 'refs/heads/ci/mygo-real-model-diagnostics-20261204') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feat/workspace-provider-inference-check-stacked-20261204' && github.base_ref == 'ci/mygo-real-model-diagnostics-20261204') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'test/xerj-retrieval-quality-20261205' && github.base_ref == 'feat/workspace-provider-inference-check-stacked-20261204') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ci/mygo-real-model-diagnostics-20261204' && github.base_ref == 'main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feat/xerj-offline-migration-preflight-20261207' && github.base_ref == 'feat/preview-artifact-offline-verifier-20261207')
     needs: linux-amd64
     runs-on: ubuntu-latest
     timeout-minutes: 60

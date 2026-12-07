@@ -1,12 +1,11 @@
 package xerj
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -55,11 +54,56 @@ func TestRetrievalMigrationLive(t *testing.T) {
 	// Copy only after clean process exit, never use a live data-dir copy and
 	// never point the newer binary at the retained rc.103 directory.
 	snapshotSHA := migrationTreeSHA(t, oldData)
-	copyMigrationSnapshot(t, oldData, candidateData, snapshotSHA)
+	for _, target := range []string{candidateData, rollbackData} {
+		if err := os.Mkdir(target, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	plan := OfflineMigrationPlan{
+		FromVersion: "v1.0.0-rc.103", FromSHA256: qualityRC103SHA,
+		ToVersion: "v1.0.0-rc.105", ToSHA256: qualityRC105SHA,
+		BaselineData: oldData, CandidateData: candidateData,
+		RollbackData: rollbackData, Corpus: corpus,
+		LegacyPrefix: legacyPrefix, FreshPrefix: freshPrefix,
+	}
+	inputs, err := VerifyOfflineMigrationInputs(context.Background(), plan, oldBinary, newBinary, snapshotSHA, corpusSHA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	planSHA, err := MigrationPlanSHA256(inputs.Plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := MigrationIdentity{ID: "pinned-rehearsal", PlanSHA256: planSHA, BaselineSHA256: snapshotSHA, CorpusSHA256: corpusSHA}
+	journal, err := CreateMigrationJournal(filepath.Join(t.TempDir(), "attempt.json"), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reports []MigrationPhaseEvidence
+	record := func(phase MigrationPhase, payload any, candidateSHA string) {
+		t.Helper()
+		raw, err := json.Marshal(payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		e := MigrationPhaseEvidence{Phase: phase, Payload: raw, CandidateSHA256: candidateSHA}
+		rev := uint64(len(reports) + 1)
+		digest, err := MigrationPhaseEvidenceSHA256(id, rev, e)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = journal.Advance(rev, phase, digest); err != nil {
+			t.Fatal(err)
+		}
+		reports = append(reports, e)
+	}
+	record(MigrationInputsVerified, inputs, "")
+	copyMigrationSnapshot(t, inputs.Plan.BaselineData, inputs.Plan.CandidateData, inputs.BaselineSHA256)
+	record(MigrationSnapshotCopied, struct{ SourceSHA256, CopySHA256 string }{snapshotSHA, migrationTreeSHA(t, candidateData)}, "")
 	t.Logf("offline snapshot sha256=%s", snapshotSHA)
 	candidate := startQualityNode(t, "105", newBinary, qualityRC105SHA, candidateRoot)
 	opened := observeMigration(t, candidate, "rc105-opened-clone", legacyPrefix, legacyIndex, legacyLong)
-	if err := migrationCandidateGate(opened); !errors.Is(err, errLegacyMigrationAnalyzer) {
+	if err := migrationCandidateGate(opened, baseline.sources); !errors.Is(err, errLegacyMigrationAnalyzer) {
 		t.Fatalf("legacy index unexpectedly eligible after opening clone: %v", err)
 	}
 	if !reflect.DeepEqual(baseline, opened) {
@@ -71,7 +115,7 @@ func TestRetrievalMigrationLive(t *testing.T) {
 	// explain the inherited analyzer. The original snapshot is untouched.
 	candidate.autoindex(corpus, legacyPrefix, "reingest-state", true)
 	reingested := observeMigration(t, candidate, "rc105-same-prefix-fresh", legacyPrefix, legacyIndex, legacyLong)
-	if err := migrationCandidateGate(reingested); !errors.Is(err, errLegacyMigrationAnalyzer) {
+	if err := migrationCandidateGate(reingested, baseline.sources); !errors.Is(err, errLegacyMigrationAnalyzer) {
 		t.Fatalf("same-prefix --fresh must be rejected: %v", err)
 	}
 	if !reflect.DeepEqual(baseline, reingested) {
@@ -82,7 +126,11 @@ func TestRetrievalMigrationLive(t *testing.T) {
 	// a verifier error while the old search service stays untested.
 	candidate.stop()
 	failureRollback := t.TempDir()
-	copyMigrationSnapshot(t, oldData, filepath.Join(failureRollback, "data"), snapshotSHA)
+	failureData := filepath.Join(failureRollback, "data")
+	if err := os.Mkdir(failureData, 0700); err != nil {
+		t.Fatal(err)
+	}
+	copyMigrationSnapshot(t, oldData, failureData, snapshotSHA)
 	failedRestore := startQualityNode(t, "103", oldBinary, qualityRC103SHA, failureRollback)
 	if got := observeMigration(t, failedRestore, "rc103-restored-after-rejection", legacyPrefix, legacyIndex, legacyLong); !reflect.DeepEqual(baseline, got) {
 		t.Fatal("rollback after rejected migration changed baseline search")
@@ -94,15 +142,20 @@ func TestRetrievalMigrationLive(t *testing.T) {
 	}
 
 	// Allocate new exact indices, leaving old names available for inspection.
+	record(MigrationReindexing, struct{ Prefix, Index, LongIndex string }{freshPrefix, freshIndex, freshLong}, "")
 	candidate.autoindex(corpus, freshPrefix, "new-generation-state", false)
 	populateQualityLongIndex(t, candidate, freshLong)
 	fresh := observeMigration(t, candidate, "rc105-new-prefix", freshPrefix, freshIndex, freshLong)
-	if err := migrationCandidateGate(fresh); err != nil {
+	if err := migrationCandidateGate(fresh, baseline.sources); err != nil {
 		t.Fatal(err)
 	}
 	if !reflect.DeepEqual(baseline.sources, fresh.sources) {
 		t.Fatal("fresh generation changed source identity/content")
 	}
+	record(MigrationQualityVerified, struct {
+		Candidate migrationQualityEvidence
+		Baseline map[string]migrationSourceIdentity
+	}{migrationQualityEvidence{Bigram: fresh.bigram, Queries: fresh.queries, LongRank: fresh.longRank, LongHits: len(fresh.longHits), Sources: fresh.sources}, baseline.sources}, "")
 	if again := observeMigration(t, candidate, "rc105-legacy-after-rebuild", legacyPrefix, legacyIndex, legacyLong); !reflect.DeepEqual(reingested, again) {
 		t.Fatal("new generation changed legacy query results")
 	}
@@ -133,6 +186,19 @@ func TestRetrievalMigrationLive(t *testing.T) {
 	if got := migrationTreeSHA(t, oldData); got != snapshotSHA {
 		t.Fatal("rollback modified retained rc.103 snapshot")
 	}
+	candidateSHA := migrationTreeSHA(t, candidateData)
+	record(MigrationReadyForApproval, struct {
+		RestartMatched, RollbackMatched bool
+		BaselineSHA256, CorpusSHA256 string
+	}{true, true, migrationTreeSHA(t, oldData), migrationTreeSHA(t, corpus)}, candidateSHA)
+	review, err := journal.PrepareRevalidatedMigrationReview(context.Background(), id, 6, inputs.Plan, reports)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if review.CandidateSHA256 != candidateSHA {
+		t.Fatal("review candidate identity mismatch")
+	}
+	t.Logf("migration review sha256=%s candidate_sha256=%s revision=%d (not approval)", review.ReviewSHA256, review.CandidateSHA256, review.Revision)
 	t.Log("migration gates: legacy rejected; new generation accepted and persisted; snapshot and corpus unchanged; baseline restored")
 }
 
@@ -153,11 +219,6 @@ type migrationRecord struct {
 		StartLine int      `json:"start_line"`
 		EndLine   int      `json:"end_line"`
 	} `json:"_source"`
-}
-
-type migrationSourceIdentity struct {
-	File    string
-	BodySHA string
 }
 
 func migrationInventory(records []migrationRecord, index string, expected map[string]string) (map[string]migrationSourceIdentity, error) {
@@ -282,6 +343,7 @@ func verifyMigrationInventory(t *testing.T, node *qualityNode, index string) map
 type migrationObservation struct {
 	bigram  bool
 	metrics qualityMetrics
+	queries []migrationQueryResult
 	// Comparing actual ordered hit lists across engine restart and rollback
 	// also verifies passage content and citations, not merely hit counters.
 	chineseHits map[string][]Hit
@@ -290,45 +352,11 @@ type migrationObservation struct {
 	sources     map[string]migrationSourceIdentity
 }
 
-var errLegacyMigrationAnalyzer = errors.New("candidate retained legacy analyzer")
-
-func migrationCandidateGate(o migrationObservation) error {
-	if !o.bigram {
-		return errLegacyMigrationAnalyzer
-	}
-	if o.metrics.Answerable != 5 || o.metrics.Hit1 != 5 || o.metrics.NoAnswer != 1 || o.metrics.Empty != 1 || o.longRank != 1 || len(o.sources) != len(qualityCorpus()) {
-		return errors.New("candidate retrieval quality or source identity gate failed")
-	}
-	return nil
-}
-
-func TestMigrationCandidateGateRejectsQuality(t *testing.T) {
-	valid := migrationObservation{
-		bigram: true, longRank: 1,
-		metrics: qualityMetrics{Answerable: 5, Hit1: 5, NoAnswer: 1, Empty: 1},
-		sources: map[string]migrationSourceIdentity{"quota.md": {}, "network.md": {}, "retention.md": {}},
-	}
-	if err := migrationCandidateGate(valid); err != nil {
-		t.Fatal(err)
-	}
-	for _, tc := range []struct {
-		name string
-		edit func(*migrationObservation)
-	}{
-		{"legacy-analyzer", func(o *migrationObservation) { o.bigram = false }},
-		{"missing-answer", func(o *migrationObservation) { o.metrics.Hit1 = 4 }},
-		{"false-hit", func(o *migrationObservation) { o.metrics.Empty = 0 }},
-		{"long-ranking", func(o *migrationObservation) { o.longRank = 2 }},
-		{"missing-source", func(o *migrationObservation) { o.sources = nil }},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			changed := valid
-			tc.edit(&changed)
-			if err := migrationCandidateGate(changed); err == nil {
-				t.Fatal("accepted degraded candidate")
-			}
-		})
-	}
+func migrationCandidateGate(o migrationObservation, baseline map[string]migrationSourceIdentity) error {
+	return checkPinnedMigrationQuality(migrationQualityEvidence{
+		Bigram: o.bigram, Queries: o.queries, LongRank: o.longRank,
+		LongHits: len(o.longHits), Sources: o.sources,
+	}, baseline)
 }
 
 func observeMigration(t *testing.T, node *qualityNode, phase, prefix, index, longIndex string) migrationObservation {
@@ -357,6 +385,7 @@ func observeMigration(t *testing.T, node *qualityNode, phase, prefix, index, lon
 		}
 		o.chineseHits[q.id] = hits
 		observations[q.id] = qualityObservation{ID: q.id, Rank: rank, Hits: len(hits)}
+		o.queries = append(o.queries, migrationQueryResult{ID: q.id, Rank: rank, Hits: len(hits)})
 	}
 	o.metrics = qualitySummary(cases, observations)
 	o.longHits = search(longIndex, "quartzneedle")
@@ -376,60 +405,20 @@ func observeMigration(t *testing.T, node *qualityNode, phase, prefix, index, lon
 // hashes. Refuse symlinks or special files before an offline snapshot copy.
 func migrationTreeSHA(t *testing.T, root string) string {
 	t.Helper()
-	hash := sha256.New()
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		rel, err := filepath.Rel(root, path)
-		if err != nil {
-			return err
-		}
-		if d.IsDir() {
-			fmt.Fprintf(hash, "dir %q\n", filepath.ToSlash(rel))
-			return nil
-		}
-		info, err := d.Info()
-		if err != nil {
-			return err
-		}
-		if !info.Mode().IsRegular() {
-			return fmt.Errorf("non-regular snapshot entry %q", rel)
-		}
-		f, err := os.Open(path)
-		if err != nil {
-			return err
-		}
-		content := sha256.New()
-		_, copyErr := io.Copy(content, f)
-		closeErr := f.Close()
-		if copyErr != nil {
-			return copyErr
-		}
-		if closeErr != nil {
-			return closeErr
-		}
-		fmt.Fprintf(hash, "file %q %x\n", filepath.ToSlash(rel), content.Sum(nil))
-		return nil
-	})
+	digest, err := FingerprintOfflineMigrationTree(context.Background(), root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return fmt.Sprintf("%x", hash.Sum(nil))
+	return digest
 }
 
 func copyMigrationSnapshot(t *testing.T, source, destination, expectedSHA string) {
 	t.Helper()
-	if _, err := os.Lstat(destination); !os.IsNotExist(err) {
-		t.Fatal("snapshot destination must not exist")
-	}
-	if migrationTreeSHA(t, source) != expectedSHA {
-		t.Fatal("snapshot changed before copy")
-	}
-	if err := os.CopyFS(destination, os.DirFS(source)); err != nil {
+	got, err := CopyOfflineMigrationSnapshot(context.Background(), source, destination, expectedSHA)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if migrationTreeSHA(t, destination) != expectedSHA {
+	if got != expectedSHA || migrationTreeSHA(t, destination) != expectedSHA {
 		t.Fatal("snapshot copy content mismatch")
 	}
 }

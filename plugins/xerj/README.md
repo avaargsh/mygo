@@ -346,3 +346,219 @@ migration or production rollback. Do not start rc.103 against data
 written by rc.105. Keep the approved original data until a separately
 verified new generation has been selected; rollback requires an explicit
 restoration of a compatible old snapshot.
+
+### Read-only offline migration input evidence
+
+`CheckOfflineMigrationPlan` validates the expected rc.103 → rc.105 binary
+pins, isolated canonical roots, distinct prefixes and empty destination
+directories. `FingerprintOfflineMigrationTree` reuses the rehearsal's
+ordered relative-path and file-content SHA-256 format; it includes empty
+directories and rejects symlinks and other nonregular entries. Obtain
+baseline and corpus digests from an independently approved, stopped and
+retained source, not from an untrusted candidate. `VerifyOfflineMigrationInputs`
+checks the plan, actual pinned binary bytes and both approved digests before
+returning input identity evidence. No executable is started. A returned
+value is not permission to publish or proof that any migration ran.
+
+These helpers assume exclusively controlled, stable canonical paths; they
+are not an atomic filesystem snapshot, link/mount sandbox, permission
+backup, resource quota or signed receipt. The caller must prove shutdown,
+prevent concurrent changes, revalidate at use, and independently verify
+real engine behavior. The live rehearsal now creates empty destination
+roots and calls the input evidence API before the first clone. It uses the
+same Linux copy helper for candidate and both rollback copies. These wiring
+changes require re-running the pinned live rehearsal; they are not new
+real-engine acceptance evidence.
+
+### Staged offline snapshot copy (Linux)
+
+`CopyOfflineMigrationSnapshot(ctx, source, destination, expectedSHA)` requires
+disjoint, exclusively owned stable roots and an existing empty destination.
+The caller supplies the independently approved retained snapshot digest.
+The helper validates the source before copying, copies regular bytes and
+directory structure into a private sibling staging directory, verifies
+the staged tree and rechecks the source and empty target before promotion.
+Files are created with private permissions; permissions, timestamps and
+other metadata are not preserved. On failure it removes only its own
+staging directory and reports cleanup errors. The checked empty target is
+removed immediately before rename; a failed rename attempts to restore an
+empty directory and reports any restoration error. There is an absent-target
+window, not an atomic replacement of the existing directory. A process crash
+can leave an absent target or staging residue; inspect explicitly before
+retrying. No concurrent writers, mount aliases, cross-root links, automatic
+engine launch, cutover, rollback selection, power-loss durability or
+production backup guarantee is supported. The default engine is unchanged.
+
+### Pinned migration quality admission
+
+The shared internal `checkPinnedMigrationQuality` gate accepts only the
+existing small disposable rc.105 rehearsal: a newly observed CJK bigram
+analyzer, exactly the five labelled answer-bearing queries at rank one
+with 1–10 returned hits, one explicitly observed no-answer query with
+zero hits, and both long-field control documents with the answer ranked
+first. Missing, duplicate or unknown query IDs cannot be treated as zero
+results. The exact three fixture paths, distinct file identities and
+byte-level body SHA-256 values must match the independently observed
+rc.103 inventory, not merely its count. The live observer still obtains
+the actual passage ranks through the existing HTTP search adapter and
+verifies complete source records. Restart/rollback comparisons are
+retained. These are fixture-specific admission checks, not a general
+relevance benchmark, authenticated receipt, runtime publication gate or
+permission to cut over. Re-run the pinned engine rehearsal before claiming
+the revised gate has passed on real data.
+
+### Migration attempt status journal
+
+`CreateMigrationJournal(path, identity)` creates a private single-attempt
+record exclusively. Supply a distinct attempt ID and independently approved
+plan, baseline and corpus SHA-256 digests. Keep the journal outside engine and
+corpus roots in an exclusively owned state directory. The journal is not a
+global attempt registry; the owner must prevent ID reuse across paths.
+
+`Advance(expectedRevision, next, evidenceSHA)` records exactly the next
+phase: PLANNED → INPUTS_VERIFIED → SNAPSHOT_COPIED → REINDEXING →
+QUALITY_VERIFIED → READY_FOR_APPROVAL. FAILED is an explicit terminal outcome;
+the evidence digest may identify the failure report. REINDEXING records
+intent, not completion. Digests identify caller-supplied evidence, not proof
+that operations happened or were authenticated. The revision is the number
+of persisted entries. Writes sync the temporary file before same-directory
+rename and acknowledge only after success. A write fault freezes the owner;
+`Snapshot` returns the last acknowledged history and the fault.
+
+After stopping the previous owner, `OpenMigrationJournal` requires the
+independently expected identity and validates the bounded canonical JSON and
+entire phase history. Every nonterminal phase, including READY_FOR_APPROVAL,
+becomes INTERRUPTED before return; terminal history remains unchanged.
+Never replay a prior phase, silently recreate a missing/corrupt file or infer
+cutover approval. Reconcile actual engine and snapshot state, then explicitly
+create a fresh attempt with new identity and evidence. This journal is not
+yet wired into the live rehearsal or runtime selection. It does not establish
+multi-process exclusion, power-loss durability (no directory fsync), signed
+evidence, crash recovery of external side effects or authorization.
+
+Before each journal replacement, the owner rereads the existing bounded
+regular file and compares its canonical bytes with the last acknowledged
+record. Missing, replaced-with-a-symlink, oversized, changed or corrupt
+records freeze the owner rather than being recreated or overwritten.
+A stale handle cannot overwrite a completed reopen that marked the prior
+attempt INTERRUPTED. This is an observed-history fence, not an atomic
+cross-process compare-and-swap: the owner still requires exclusive access
+to the file and its parent, and concurrent replacement between comparison
+and rename is outside the contract. Snapshot is the last acknowledged
+memory view, not a fresh disk read or authority to proceed.
+
+### Migration review and explicit approval binding
+
+`MigrationPhaseEvidenceSHA256` binds each nonempty report (up to 1 MiB)
+to the independently expected attempt identity, previous revision and
+phase, using a versioned JSON encoding. Use that digest in `Advance`;
+retain the original report bytes separately. READY_FOR_APPROVAL additionally
+requires a digest of the stopped candidate tree. The digest is a caller
+assertion: the helper does not read the candidate or authenticate evidence.
+
+`PrepareMigrationReview` accepts only revision 6 and the five ordered
+reports, rereads the bounded journal from disk, requires exact agreement
+with the acknowledged history and verifies each phase digest. A divergent
+disk record freezes the owner. The returned descriptor binds the attempt,
+revision, journal SHA-256 and candidate SHA-256 into a versioned review
+digest (computed with its review_sha256 field empty). It does not advance
+or persist approval. `CheckMigrationApproval` rechecks that descriptor
+against an explicit APPROVE_RC105 decision, attempt ID, revision and review
+digest. The caller must independently authenticate and authorize the
+reviewer, protect the reports and roots from mutation, and revalidate
+candidate bytes and engine state at use. This is a binding check, not
+single-use consumption, authorization, durable approval, cutover or rollback.
+Reopening the journal still interrupts every nonterminal phase, invalidating
+prior review bindings. The existing rehearsal does not yet produce these
+phase reports, and the default engine remains rc.103.
+
+### Revalidated migration review
+
+`MigrationPlanSHA256` binds the exact canonical preflight plan, including
+its paths and pins, to the independently expected attempt identity.
+`PrepareRevalidatedMigrationReview` verifies that plan digest, the current
+ready journal and its five report digests, checks disjoint canonical
+directory roots, rehashes the retained baseline, corpus and stopped
+candidate, then repeats the journal review before returning. This is not
+an atomic filesystem snapshot or binary recheck; the trusted owner must
+prove shutdown and keep roots, reports and binaries stable until use.
+The older consistency-only review and approval APIs do not rehash trees.
+
+The opt-in live rehearsal now records the observed input verification,
+verified clone fingerprints, fresh-prefix reindex intent, observed quality
+and source identity, and post-restart/rollback observations into a private
+temporary attempt journal. It obtains a revalidated review after both
+engines stop and logs only the review and candidate digests. Reports are
+in memory and the temporary journal is test-local; this is not a durable
+report store or a real approval. No cutover is executed. The live wiring
+requires a fresh pinned-engine run before it is accepted as real evidence.
+
+### Single-attempt approval consumption and selection record
+
+`RecordMigrationSelection` takes an externally authenticated and authorized
+reviewer identity (a bounded identifier), explicit APPROVE_RC105 decision,
+independently expected attempt identity, canonical plan and original reports.
+It revalidates stopped candidate, retained baseline and corpus bytes,
+checks the approved review digest, then under the owner mutex consumes the
+exact ready revision once. The selection descriptor and SELECTION_RECORDED
+terminal phase are written in the same journal replacement. The descriptor
+retains the review, approval and asserted reviewer; the history entry binds
+their versioned digest. Generic Advance cannot enter this terminal phase.
+Snapshot defensively copies the selection. On reopen the terminal record is
+validated against the preceding ready journal and review digest and is not
+replayed or rewritten. Older unselected records retain their canonical
+version-1 encoding; older readers cannot read the new selected record.
+
+The selection records historical intent only. It is not an active engine
+binding, a global approval registry, a signature, reviewer authentication,
+or a reusable authorization to start or switch an engine. Exclusive stable
+roots, journal and parent ownership, independently established shutdown,
+and external authorization remain mandatory. No atomic cross-process CAS,
+power-loss guarantee, durable report store, actual cutover or rollback
+selection is introduced. Reconcile actual runtime state separately before
+any future external effect; the default remains rc.103.
+
+### Explicit offline runtime target reconciliation
+
+`PrepareMigrationRuntimeTarget` takes an independently expected attempt,
+canonical plan, terminal selection digest and explicit CANDIDATE or ROLLBACK
+choice. It rechecks the historical journal on disk, the pinned release pair
+and distinct prefixes, disjoint canonical roots and baseline/corpus content.
+CANDIDATE additionally requires the stopped rc.105 tree to match the reviewed
+digest. ROLLBACK requires the independently restored rc.103 directory to match
+the retained baseline; it never points the old release at the candidate or
+the retained original. Candidate content drift is not a reason to silently
+select rollback. Both paths require all four isolated roots to exist.
+The journal is rechecked after tree verification. A disk-history mismatch
+freezes the owner. The review revalidation now also repeats the release and
+prefix constraints rather than assuming that matching plan digests prove
+preflight occurred.
+
+The returned descriptor is read-only historical reconciliation evidence.
+Its binary digest is an expected pin, not a measured executable identity;
+its prefix is not an exact verified index or running endpoint. It neither
+consumes a new approval nor launches, binds, switches or stops an engine.
+A reopened selection remains historical, never permission to replay an
+external effect. Independently establish shutdown, exclusive stable roots,
+current authorization, actual executable hash and runtime/index observations
+before any future effect. No automatic fallback, filesystem transaction,
+process supervisor or change to the default rc.103 is introduced. Workspace
+Search still connects to a separately managed local endpoint and exact index.
+
+### Linux acceptance child identity
+
+The disposable dual-release harness now requires HTTP readiness plus a
+point-in-time Linux /proc observation of the directly spawned child: actual
+running executable SHA-256, exact argv (including bind, port and data-dir),
+and a unique IPv4 127.0.0.1 listener inode held by that process. A foreign
+listener, wildcard conflict or ambiguous listener fails readiness. The
+probe is test-only, Linux IPv4/little-endian for the pinned amd64 rehearsal;
+it needs access to its own child's proc files and descriptors. The smoke
+gate also requires the actual child/socket regression and parser regression.
+The regular unit suite runs these tests with a disposable Go test subprocess,
+not an XERJ release. No production process inspection, runtime binding or
+default engine change is introduced. This point-in-time observation does not
+authenticate HTTP responses, prove exclusive socket ownership across all
+processes or pin identity across later requests. The isolated same-owner
+harness and actual per-index query, inventory, restart and rollback checks
+remain necessary. The updated pinned XERJ smoke must be executed separately.

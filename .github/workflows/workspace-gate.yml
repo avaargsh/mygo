@@ -2,7 +2,7 @@ name: Workspace Gate
 
 on:
   pull_request:
-    branches: [main, feat/xerj-local-retrieval, ci/mygo-real-model-diagnostics-20261204, feat/workspace-provider-inference-check-stacked-20261204, test/xerj-retrieval-quality-20261205]
+    branches: [main, feat/xerj-local-retrieval, ci/mygo-real-model-diagnostics-20261204, feat/workspace-provider-inference-check-stacked-20261204, test/xerj-retrieval-quality-20261205, feat/preview-artifact-offline-verifier-20261207]
   push:
     branches: [main, feat/workspace-m0-foundation, test/workspace-native-smoke, feat/xerj-local-retrieval, test/workspace-search-entry, fix/workspace-model-endpoint-port]
   workflow_dispatch:
@@ -43,6 +43,10 @@ jobs:
           printf 'commit=%s tree=%s\n' "$(git rev-parse HEAD)" "$(git rev-parse 'HEAD^{tree}')"
       - name: Test offline Preview artifact verifier
         run: python3 -B apps/workspace/test-verify-preview-artifact.py
+      - name: Test Preview producer and verifier contract
+        run: python3 -B apps/workspace/test-preview-producer-contract.py
+      - name: Test required Go evidence checker
+        run: python3 -B apps/workspace/test-check-required-go-tests.py
       - uses: actions/setup-go@v6
         with:
           go-version: '1.27.4'
