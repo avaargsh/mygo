@@ -24,6 +24,8 @@ def main():
                 if package not in packages:
                     continue
                 key = package+'::'+test
+                if test and action == 'fail':
+                    raise ValueError('failed test in required package: '+key)
                 if not test and action in ('start', 'pass', 'fail', 'skip'):
                     if action == 'start' and package_state[package] == 'pending':
                         package_state[package] = 'running'
@@ -36,8 +38,14 @@ def main():
                     if package_state[package] != 'running':
                         raise ValueError('required test outside running package: '+key)
                     if action == 'run' and test_state[key] == 'pending':
+                        if any(key.startswith(parent+'/') and state != 'running'
+                               for parent, state in test_state.items()):
+                            raise ValueError('required child outside running parent: '+key)
                         test_state[key] = 'running'
                     elif action == 'pass' and test_state[key] == 'running':
+                        if any(child.startswith(key+'/') and state != 'passed'
+                               for child, state in test_state.items()):
+                            raise ValueError('required parent passed before child: '+key)
                         test_state[key] = 'passed'
                     else:
                         raise ValueError('invalid required test lifecycle: '+key+' '+action)
