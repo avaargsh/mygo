@@ -74,7 +74,7 @@ func TestRetrievalMigrationLive(t *testing.T) {
 	t.Logf("offline snapshot sha256=%s", snapshotSHA)
 	candidate := startQualityNode(t, "105", newBinary, qualityRC105SHA, candidateRoot)
 	opened := observeMigration(t, candidate, "rc105-opened-clone", legacyPrefix, legacyIndex, legacyLong)
-	if err := migrationCandidateGate(opened); !errors.Is(err, errLegacyMigrationAnalyzer) {
+	if err := migrationCandidateGate(opened, baseline.sources); !errors.Is(err, errLegacyMigrationAnalyzer) {
 		t.Fatalf("legacy index unexpectedly eligible after opening clone: %v", err)
 	}
 	if !reflect.DeepEqual(baseline, opened) {
@@ -86,7 +86,7 @@ func TestRetrievalMigrationLive(t *testing.T) {
 	// explain the inherited analyzer. The original snapshot is untouched.
 	candidate.autoindex(corpus, legacyPrefix, "reingest-state", true)
 	reingested := observeMigration(t, candidate, "rc105-same-prefix-fresh", legacyPrefix, legacyIndex, legacyLong)
-	if err := migrationCandidateGate(reingested); !errors.Is(err, errLegacyMigrationAnalyzer) {
+	if err := migrationCandidateGate(reingested, baseline.sources); !errors.Is(err, errLegacyMigrationAnalyzer) {
 		t.Fatalf("same-prefix --fresh must be rejected: %v", err)
 	}
 	if !reflect.DeepEqual(baseline, reingested) {
@@ -116,7 +116,7 @@ func TestRetrievalMigrationLive(t *testing.T) {
 	candidate.autoindex(corpus, freshPrefix, "new-generation-state", false)
 	populateQualityLongIndex(t, candidate, freshLong)
 	fresh := observeMigration(t, candidate, "rc105-new-prefix", freshPrefix, freshIndex, freshLong)
-	if err := migrationCandidateGate(fresh); err != nil {
+	if err := migrationCandidateGate(fresh, baseline.sources); err != nil {
 		t.Fatal(err)
 	}
 	if !reflect.DeepEqual(baseline.sources, fresh.sources) {
@@ -172,11 +172,6 @@ type migrationRecord struct {
 		StartLine int      `json:"start_line"`
 		EndLine   int      `json:"end_line"`
 	} `json:"_source"`
-}
-
-type migrationSourceIdentity struct {
-	File    string
-	BodySHA string
 }
 
 func migrationInventory(records []migrationRecord, index string, expected map[string]string) (map[string]migrationSourceIdentity, error) {
@@ -301,6 +296,7 @@ func verifyMigrationInventory(t *testing.T, node *qualityNode, index string) map
 type migrationObservation struct {
 	bigram  bool
 	metrics qualityMetrics
+	queries []migrationQueryResult
 	// Comparing actual ordered hit lists across engine restart and rollback
 	// also verifies passage content and citations, not merely hit counters.
 	chineseHits map[string][]Hit
@@ -309,45 +305,11 @@ type migrationObservation struct {
 	sources     map[string]migrationSourceIdentity
 }
 
-var errLegacyMigrationAnalyzer = errors.New("candidate retained legacy analyzer")
-
-func migrationCandidateGate(o migrationObservation) error {
-	if !o.bigram {
-		return errLegacyMigrationAnalyzer
-	}
-	if o.metrics.Answerable != 5 || o.metrics.Hit1 != 5 || o.metrics.NoAnswer != 1 || o.metrics.Empty != 1 || o.longRank != 1 || len(o.sources) != len(qualityCorpus()) {
-		return errors.New("candidate retrieval quality or source identity gate failed")
-	}
-	return nil
-}
-
-func TestMigrationCandidateGateRejectsQuality(t *testing.T) {
-	valid := migrationObservation{
-		bigram: true, longRank: 1,
-		metrics: qualityMetrics{Answerable: 5, Hit1: 5, NoAnswer: 1, Empty: 1},
-		sources: map[string]migrationSourceIdentity{"quota.md": {}, "network.md": {}, "retention.md": {}},
-	}
-	if err := migrationCandidateGate(valid); err != nil {
-		t.Fatal(err)
-	}
-	for _, tc := range []struct {
-		name string
-		edit func(*migrationObservation)
-	}{
-		{"legacy-analyzer", func(o *migrationObservation) { o.bigram = false }},
-		{"missing-answer", func(o *migrationObservation) { o.metrics.Hit1 = 4 }},
-		{"false-hit", func(o *migrationObservation) { o.metrics.Empty = 0 }},
-		{"long-ranking", func(o *migrationObservation) { o.longRank = 2 }},
-		{"missing-source", func(o *migrationObservation) { o.sources = nil }},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			changed := valid
-			tc.edit(&changed)
-			if err := migrationCandidateGate(changed); err == nil {
-				t.Fatal("accepted degraded candidate")
-			}
-		})
-	}
+func migrationCandidateGate(o migrationObservation, baseline map[string]migrationSourceIdentity) error {
+	return checkPinnedMigrationQuality(migrationQualityEvidence{
+		Bigram: o.bigram, Queries: o.queries, LongRank: o.longRank,
+		LongHits: len(o.longHits), Sources: o.sources,
+	}, baseline)
 }
 
 func observeMigration(t *testing.T, node *qualityNode, phase, prefix, index, longIndex string) migrationObservation {
@@ -376,6 +338,7 @@ func observeMigration(t *testing.T, node *qualityNode, phase, prefix, index, lon
 		}
 		o.chineseHits[q.id] = hits
 		observations[q.id] = qualityObservation{ID: q.id, Rank: rank, Hits: len(hits)}
+		o.queries = append(o.queries, migrationQueryResult{ID: q.id, Rank: rank, Hits: len(hits)})
 	}
 	o.metrics = qualitySummary(cases, observations)
 	o.longHits = search(longIndex, "quartzneedle")

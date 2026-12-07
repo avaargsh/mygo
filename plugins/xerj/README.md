@@ -388,3 +388,21 @@ can leave an absent target or staging residue; inspect explicitly before
 retrying. No concurrent writers, mount aliases, cross-root links, automatic
 engine launch, cutover, rollback selection, power-loss durability or
 production backup guarantee is supported. The default engine is unchanged.
+
+### Pinned migration quality admission
+
+The shared internal `checkPinnedMigrationQuality` gate accepts only the
+existing small disposable rc.105 rehearsal: a newly observed CJK bigram
+analyzer, exactly the five labelled answer-bearing queries at rank one
+with 1–10 returned hits, one explicitly observed no-answer query with
+zero hits, and both long-field control documents with the answer ranked
+first. Missing, duplicate or unknown query IDs cannot be treated as zero
+results. The exact three fixture paths, distinct file identities and
+byte-level body SHA-256 values must match the independently observed
+rc.103 inventory, not merely its count. The live observer still obtains
+the actual passage ranks through the existing HTTP search adapter and
+verifies complete source records. Restart/rollback comparisons are
+retained. These are fixture-specific admission checks, not a general
+relevance benchmark, authenticated receipt, runtime publication gate or
+permission to cut over. Re-run the pinned engine rehearsal before claiming
+the revised gate has passed on real data.
