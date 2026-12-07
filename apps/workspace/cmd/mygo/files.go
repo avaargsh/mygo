@@ -55,6 +55,17 @@ func (s *shell) filesSession() *filesSession {
 }
 
 func (s *shell) renderFiles(c *ui.Context, f *filesSession) {
+	// A short pane must not spend its entire height on folder and
+	// pagination controls. Keep the grant controls, listing and preview
+	// in one scroll viewport so navigation and revocation stay reachable.
+	ui.Scroll(c.Key("files-content")).Label("Files content").Grow(1).MinHeight(0).MinWidth(0).Children(func() {
+		ui.Column(c).Gap(spaceControl).MinWidth(0).Children(func() {
+			s.renderFilesContent(c, f)
+		})
+	})
+}
+
+func (s *shell) renderFilesContent(c *ui.Context, f *filesSession) {
 	ui.Row(c).Gap(spaceControl).Wrap().Children(func() {
 		ui.Button(c, "Choose folder").Disabled(f.busy()).OnClick(func() { s.selectFilesRoot(f) })
 		ui.Button(c, "Revoke folder access").Disabled(f.browser == nil && f.pending == nil).OnClick(func() { s.fileResult(f.close()) })
@@ -81,7 +92,7 @@ func (s *shell) renderFiles(c *ui.Context, f *filesSession) {
 	}
 	b := f.browser
 	if f.previewName != "" {
-		ui.Row(c).Gap(spaceControl).Children(func() {
+		ui.Row(c).Gap(spaceControl).Wrap().Children(func() {
 			ui.Text(c, "Preview: "+f.previewName)
 			ui.Button(c, "Back to files").OnClick(func() {
 				f.clearPreview()
@@ -90,11 +101,11 @@ func (s *shell) renderFiles(c *ui.Context, f *filesSession) {
 		if f.previewErr != "" {
 			ui.Text(c, f.previewErr)
 		} else {
-			ui.Scroll(c).Grow(1).Children(func() { ui.Text(c, f.preview) })
+			ui.Text(c, f.preview)
 		}
 		return
 	}
-	ui.Row(c).Gap(spaceControl).Children(func() {
+	ui.Row(c).Gap(spaceControl).Wrap().Children(func() {
 		ui.Button(c, "Parent folder").Disabled(b.Path() == ".").OnClick(func() { f.navigate(s.filesWake(), (*core.FileBrowser).Up) })
 		ui.Button(c, "Refresh files").OnClick(func() { f.navigate(s.filesWake(), (*core.FileBrowser).Refresh) })
 	})
@@ -117,19 +128,17 @@ func (s *shell) renderFiles(c *ui.Context, f *filesSession) {
 			}
 		})
 	})
-	ui.Scroll(c).Grow(1).Children(func() {
-		ui.Column(c).Gap(4).Children(func() {
-			for _, entry := range entries[start:end] {
-				ui.Row(c.Key(entry.Name)).Children(func() {
-					if entry.Directory {
-						ui.Button(c, "Folder: "+entry.Name).OnClick(func() { f.navigate(s.filesWake(), func(b *core.FileBrowser) error { return b.Enter(entry.Name) }) })
-					} else if entry.Regular && !entry.Symlink {
-						ui.Button(c, "Preview: "+entry.Name).OnClick(func() { f.previewFile(entry.Name, s.filesWake()) })
-					} else {
-						ui.Text(c, "Unsupported: "+entry.Name)
-					}
-				})
-			}
-		})
+	ui.Column(c).Gap(4).Children(func() {
+		for _, entry := range entries[start:end] {
+			ui.Row(c.Key(entry.Name)).Children(func() {
+				if entry.Directory {
+					ui.Button(c, "Folder: "+entry.Name).OnClick(func() { f.navigate(s.filesWake(), func(b *core.FileBrowser) error { return b.Enter(entry.Name) }) })
+				} else if entry.Regular && !entry.Symlink {
+					ui.Button(c, "Preview: "+entry.Name).OnClick(func() { f.previewFile(entry.Name, s.filesWake()) })
+				} else {
+					ui.Text(c, "Unsupported: "+entry.Name)
+				}
+			})
+		}
 	})
 }

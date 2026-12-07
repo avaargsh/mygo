@@ -61,6 +61,7 @@ func (s *shell) view(c *ui.Context) {
 			})
 		})
 		s.renderStatusBar(c, snapshot)
+		s.renderChatHistory(c)
 		if s.host != nil {
 			s.host.renderChooser(c)
 		}
@@ -134,6 +135,8 @@ func (s *shell) renderSessionManager(c *ui.Context, snapshot core.WorkspaceSnaps
 		ui.Text(c, "Closing a tab does not stop its session.").FontSize(fontSmall)
 		ui.Scroll(c).Grow(1).MinHeight(0).Children(func() {
 			ui.Column(c).Gap(4).Children(func() {
+				ui.Text(c, fmt.Sprintf("Named Chats: %d / %d", namedChatCount(s.content), maxChatInstances)).Bold().FontSize(fontSmall)
+				ui.Text(c, "Release an idle, saved or empty Chat after closing its tabs. Clears local settings and API key; keeps archives.").FontSize(fontSmall)
 				if session := s.content.Session("browser"); session != nil {
 					if browser, ok := session.Value.(*browserSession); ok && browser.view != nil && core.SessionOwner(snapshot, "browser") == "" {
 						ui.Button(c.Key("release-hidden-browser"), "Close hidden browser page").OnClick(func() { s.releaseBrowser(browser) })

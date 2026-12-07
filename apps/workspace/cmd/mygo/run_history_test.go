@@ -143,3 +143,42 @@ func TestRunHistoryPrunesFinishedRunsBeforeActiveOnes(t *testing.T) {
 		t.Fatal("retention removed the active run, kept the oldest finished run, or exceeded the limit")
 	}
 }
+
+// The history shows only run-local diagnostics, never provider bodies or keys.
+func TestRunHistoryShowsSanitizedFailureAfterClear(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "private-provider-body", http.StatusTooManyRequests)
+	}))
+	defer server.Close()
+	s := closeFixture(t)
+	defer s.closeChats()
+	s.open("chat")
+	ch := s.chatSession()
+	ch.endpoint = server.URL + "/v1/chat/completions"
+	ch.modelName, ch.draft = "private-model", "private-prompt"
+	tt := ui.NewTester(s.view, 1200, 800)
+	tt.Frame()
+	ch.apiKey = "private-key"
+	if err := tt.Click("Send message"); err != nil {
+		t.Fatal(err)
+	}
+	wait.Until(t, "failed chat to settle", func() bool { return !ch.chat.Snapshot().Active })
+	s.clearChat(ch)
+	tt.Frame()
+	if err := tt.Click("Run History"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	for _, label := range []string{"Run 1 · failed", "Failure: rate_limit (HTTP 429)", "Rate limited (HTTP 429). Wait or check your quota before retrying."} {
+		if _, ok := tt.Access(label); !ok {
+			t.Errorf("missing %q", label)
+		}
+	}
+	for _, node := range tt.AccessAll() {
+		for _, private := range []string{server.URL, "private-model", "private-prompt", "private-key", "private-provider-body"} {
+			if strings.Contains(node.Name, private) {
+				t.Errorf("Run History exposed private data in %q", node.Name)
+			}
+		}
+	}
+}

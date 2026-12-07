@@ -87,3 +87,40 @@ func TestContentInstancesRejectConflictsAndFailedFactories(t *testing.T) {
 		t.Fatal("failed factory published a session")
 	}
 }
+
+func TestContentReleaseInstanceRequiresExactIdentityAndPreservesProvider(t *testing.T) {
+	m := NewContentManager()
+	p := ContentProvider{ID: "chat", Title: "Chat", Open: func() (any, error) { return new(int), nil }, NewInstance: func(string) (any, error) { return new(int), nil }}
+	if err := m.Register(p); err != nil {
+		t.Fatal(err)
+	}
+	other := NewContentManager()
+	if err := other.Register(p); err != nil {
+		t.Fatal(err)
+	}
+	a, err := m.OpenInstance("chat", "chat-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	foreign, err := other.OpenInstance("chat", "chat-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	def, err := m.Open("chat")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.ReleaseInstance(nil) || m.ReleaseInstance(def) || m.ReleaseInstance(foreign) || m.Session(a.ID) != a {
+		t.Fatal("invalid instance was released")
+	}
+	if !m.ReleaseInstance(a) || m.ReleaseInstance(a) || m.Session(a.ID) != nil {
+		t.Fatal("exact release was not idempotent")
+	}
+	if _, err := m.Open(a.ID); err == nil {
+		t.Fatal("generic open reconstructed released named instance")
+	}
+	b, err := m.OpenInstance("chat", a.ID)
+	if err != nil || b == a || m.ReleaseInstance(a) || m.Session(a.ID) != b || m.Session("chat") != def {
+		t.Fatal("reuse did not preserve fresh instance or default provider")
+	}
+}

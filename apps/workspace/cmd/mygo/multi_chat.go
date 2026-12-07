@@ -33,14 +33,8 @@ func restoreContentSession(m *core.ContentManager, id string) (*core.ContentSess
 	if existing := m.Session(id); existing != nil {
 		return existing, nil
 	}
-	count := 0
-	for _, s := range m.SessionsForProvider("chat") {
-		if s.ID != "chat" {
-			count++
-		}
-	}
-	if count >= maxChatInstances {
-		return nil, errors.New("chat instance limit reached")
+	if namedChatCount(m) >= maxChatInstances {
+		return nil, errors.New("chat instance limit reached; close and release a saved or empty Chat in Sessions")
 	}
 	session, err := m.OpenInstance("chat", id)
 	if err != nil {
@@ -48,6 +42,16 @@ func restoreContentSession(m *core.ContentManager, id string) (*core.ContentSess
 	}
 	session.Title = "Chat " + strings.TrimPrefix(id, chatInstancePrefix)[:8]
 	return session, nil
+}
+
+func namedChatCount(m *core.ContentManager) int {
+	count := 0
+	for _, session := range m.SessionsForProvider("chat") {
+		if session.ID != "chat" {
+			count++
+		}
+	}
+	return count
 }
 
 func (s *shell) newChat() {
@@ -106,10 +110,10 @@ func (s *shell) renderHiddenChats(c *ui.Context, snapshot core.WorkspaceSnapshot
 		ch.providerPicker.close()
 		ch.providerPicker.discovery.Poll()
 		ch.connectionTest.Poll(ch.endpoint, ch.modelName)
-		if ch.connectionTest.Active() {
+		if ch.connectionTest.Active() || ch.providerPicker.discovery.Active() {
 			c.After(100 * time.Millisecond)
 		}
-		ui.Row(c.Key("hidden-"+session.ID)).Gap(spaceControl).Wrap().Children(func() {
+		ui.Row(c.Key("hidden-" + session.ID)).Gap(spaceControl).Wrap().Children(func() {
 			ui.Button(c, "Reopen "+session.Title).OnClick(func() { s.open(session.ID) })
 			if ch.chat.Snapshot().Active {
 				c.After(100 * time.Millisecond)
@@ -119,6 +123,14 @@ func (s *shell) renderHiddenChats(c *ui.Context, snapshot core.WorkspaceSnapshot
 			if ch.connectionTest.Active() {
 				ui.Text(c, "Testing model inference").FontSize(fontSmall)
 				ui.Button(c, "Cancel model test "+session.Title).OnClick(func() { ch.connectionTest.Cancel() })
+			}
+			if validChatInstanceID(session.ID) {
+				reason := s.chatReleaseBlock(snapshot, session)
+				ui.Button(c, "Release").Label("Release " + session.Title).Disabled(reason != "").
+					OnClick(func() { s.releaseNamedChat(session) })
+				if reason != "" {
+					ui.Text(c, reason).FontSize(fontSmall)
+				}
 			}
 		})
 	}
