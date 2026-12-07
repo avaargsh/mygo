@@ -12,6 +12,8 @@ DIAGNOSTICS_BRANCH = "ci/mygo-real-model-diagnostics-20261204"
 MODEL_BRANCH = "fix/workspace-model-endpoint-port"
 STACKED_BRANCH = "feat/workspace-provider-inference-check-stacked-20261204"
 RETRIEVAL_BRANCH = "test/xerj-retrieval-quality-20261205"
+ARTIFACT_BRANCH = "feat/preview-artifact-offline-verifier-20261207"
+MIGRATION_BRANCH = "feat/xerj-offline-migration-preflight-20261207"
 GITHUB_SHA_EXPRESSION = "EXPECTED_SHA: $" + "{{ github.sha }}"
 
 
@@ -63,10 +65,12 @@ def main() -> None:
         fail("diagnostics branch is not included as a stacked PR base")
     if STACKED_BRANCH not in pull_request_branches:
         fail("provider branch is not included as retrieval PR base")
+    if ARTIFACT_BRANCH not in pull_request_branches:
+        fail("artifact verifier branch is not included as migration PR base")
     gate_path = WORKFLOW.with_name("workspace-gate.yml")
     gate_lines = gate_path.read_text(encoding="utf-8").splitlines()
     gate_pr = gate_lines.index("  pull_request:")
-    if any(branch not in gate_lines[gate_pr + 1] for branch in (DIAGNOSTICS_BRANCH, STACKED_BRANCH)):
+    if any(branch not in gate_lines[gate_pr + 1] for branch in (DIAGNOSTICS_BRANCH, STACKED_BRANCH, ARTIFACT_BRANCH)):
         fail("Workspace Gate omits a stacked PR base")
 
     linux = job_block(lines, "linux-amd64")
@@ -139,6 +143,22 @@ def main() -> None:
         "github.base_ref == 'main'",
     )):
         fail("Preview real-model job must run for the exact same-repository PR")
+    migration_clause = next((part for part in condition.split(" || (")
+                             if part.startswith("github.event_name == 'pull_request'")
+                             and f"github.head_ref == '{MIGRATION_BRANCH}'" in part), "")
+    if any(term not in migration_clause for term in (
+        "github.event.pull_request.head.repo.full_name == github.repository",
+        f"github.base_ref == '{ARTIFACT_BRANCH}'",
+    )):
+        fail("migration real-model job must run for the exact same-repository stacked PR")
+    manual_clause = condition.split(" || (")[0]
+    if f"github.ref == 'refs/heads/{MIGRATION_BRANCH}'" not in manual_clause:
+        fail("migration candidate is not manually dispatchable")
+    if f"github.ref == 'refs/heads/{ARTIFACT_BRANCH}'" in manual_clause:
+        fail("artifact verifier must not gain manual real-model authorization")
+    if any(f"refs/heads/{MIGRATION_BRANCH}" in part for part in condition.split(" || (")
+           if part.startswith("github.event_name == 'push'")):
+        fail("migration push must not authorize real-model execution")
     for binding in (
         "EXPECTED_BASE: $" + "{{ github.event.pull_request.base.sha }}",
         "EXPECTED_HEAD: $" + "{{ github.event.pull_request.head.sha }}",

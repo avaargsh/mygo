@@ -24,7 +24,8 @@ git -C "$repo" commit -qm "test fixture"
   export GITHUB_EVENT_NAME=workflow_dispatch
   for ref in \
     refs/heads/fix/workspace-model-endpoint-port \
-    refs/heads/ci/mygo-real-model-diagnostics-20261204; do
+    refs/heads/ci/mygo-real-model-diagnostics-20261204 \
+    refs/heads/feat/xerj-offline-migration-preflight-20261207; do
     EXPECTED_SHA="$base" GITHUB_REF="$ref" bash "$guard" >/dev/null
   done
   EXPECTED_SHA="$base" GITHUB_REF=refs/heads/ci/mygo-real-model-diagnostics-20261204 \
@@ -78,6 +79,17 @@ git -C "$repo" commit -qm "test fixture"
   reject 'Preview fork PR' GITHUB_BASE_REF=main GITHUB_HEAD_REF=ci/mygo-real-model-diagnostics-20261204 EXPECTED_HEAD_REPOSITORY=untrusted/mygo
   reject 'Preview wrong base' GITHUB_BASE_REF=other GITHUB_HEAD_REF=ci/mygo-real-model-diagnostics-20261204
   reject 'Preview wrong parent' GITHUB_BASE_REF=main GITHUB_HEAD_REF=ci/mygo-real-model-diagnostics-20261204 EXPECTED_HEAD="$zero"
+  # Migration acceptance is restricted to its exact same-repository pair.
+  export GITHUB_BASE_REF=feat/preview-artifact-offline-verifier-20261207
+  export GITHUB_HEAD_REF=feat/xerj-offline-migration-preflight-20261207 GITHUB_REF=refs/pull/39/merge
+  bash "$guard" >/dev/null
+  reject 'migration wrong base' GITHUB_BASE_REF=test/xerj-retrieval-quality-20261205
+  reject 'migration wrong head' GITHUB_HEAD_REF=feat/preview-artifact-offline-verifier-20261207
+  reject 'migration fork' EXPECTED_HEAD_REPOSITORY=untrusted/mygo
+  reject 'migration wrong parent' EXPECTED_BASE="$zero"
+  reject 'migration direct head ref' GITHUB_REF=refs/pull/39/head
+  reject 'migration push not authorized' GITHUB_EVENT_NAME=push GITHUB_REF=refs/heads/feat/xerj-offline-migration-preflight-20261207
+  reject 'artifact verifier manual not authorized' GITHUB_EVENT_NAME=workflow_dispatch GITHUB_REF=refs/heads/feat/preview-artifact-offline-verifier-20261207
   git switch -q --detach "$EXPECTED_HEAD"
   reject 'direct head instead of synthetic merge' EXPECTED_SHA="$EXPECTED_HEAD"
 )
