@@ -346,3 +346,26 @@ migration or production rollback. Do not start rc.103 against data
 written by rc.105. Keep the approved original data until a separately
 verified new generation has been selected; rollback requires an explicit
 restoration of a compatible old snapshot.
+
+### Read-only offline migration input evidence
+
+`CheckOfflineMigrationPlan` validates the expected rc.103 → rc.105 binary
+pins, isolated canonical roots, distinct prefixes and empty destination
+directories. `FingerprintOfflineMigrationTree` reuses the rehearsal's
+ordered relative-path and file-content SHA-256 format; it includes empty
+directories and rejects symlinks and other nonregular entries. Obtain
+baseline and corpus digests from an independently approved, stopped and
+retained source, not from an untrusted candidate. `VerifyOfflineMigrationInputs`
+checks the plan, actual pinned binary bytes and both approved digests before
+returning input identity evidence. No executable is started. A returned
+value is not permission to publish or proof that any migration ran.
+
+These helpers assume exclusively controlled, stable canonical paths; they
+are not an atomic filesystem snapshot, link/mount sandbox, permission
+backup, resource quota or signed receipt. The caller must prove shutdown,
+prevent concurrent changes, revalidate at use, and independently verify
+real engine behavior. The current live rehearsal reuses the fingerprint
+helper; it does not yet call the complete preflight/evidence API because
+its copy helper requires a nonexistent destination rather than a checked
+empty directory. No automatic copy, cutover, rollback or default engine
+version change is introduced.

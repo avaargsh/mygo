@@ -1,12 +1,11 @@
 package xerj
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -376,46 +375,11 @@ func observeMigration(t *testing.T, node *qualityNode, phase, prefix, index, lon
 // hashes. Refuse symlinks or special files before an offline snapshot copy.
 func migrationTreeSHA(t *testing.T, root string) string {
 	t.Helper()
-	hash := sha256.New()
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		rel, err := filepath.Rel(root, path)
-		if err != nil {
-			return err
-		}
-		if d.IsDir() {
-			fmt.Fprintf(hash, "dir %q\n", filepath.ToSlash(rel))
-			return nil
-		}
-		info, err := d.Info()
-		if err != nil {
-			return err
-		}
-		if !info.Mode().IsRegular() {
-			return fmt.Errorf("non-regular snapshot entry %q", rel)
-		}
-		f, err := os.Open(path)
-		if err != nil {
-			return err
-		}
-		content := sha256.New()
-		_, copyErr := io.Copy(content, f)
-		closeErr := f.Close()
-		if copyErr != nil {
-			return copyErr
-		}
-		if closeErr != nil {
-			return closeErr
-		}
-		fmt.Fprintf(hash, "file %q %x\n", filepath.ToSlash(rel), content.Sum(nil))
-		return nil
-	})
+	digest, err := FingerprintOfflineMigrationTree(context.Background(), root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return fmt.Sprintf("%x", hash.Sum(nil))
+	return digest
 }
 
 func copyMigrationSnapshot(t *testing.T, source, destination, expectedSHA string) {
