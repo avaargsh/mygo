@@ -170,6 +170,8 @@ def main() -> None:
         fail("installed HTTP protocol fixture is not verified before native acceptance")
 
     for path in (
+        ".github/workflows/workspace-distribution.yml",
+        ".github/workflows/workspace-gate.yml",
         "apps/workspace/verify-real-model-candidate.sh",
         "apps/workspace/test-verify-real-model-candidate.sh",
         "apps/workspace/test-real-model-workflow-wiring.py",

@@ -7,6 +7,7 @@ on:
     branches: [main, fix/workspace-model-endpoint-port, ci/mygo-real-model-diagnostics-20261204, feat/workspace-provider-inference-check-stacked-20261204]
     paths:
       - '.github/workflows/workspace-distribution.yml'
+      - '.github/workflows/workspace-gate.yml'
       - 'cmd/mygo/installscript*.go'
       - 'apps/workspace/cmd/mygo/**'
       - 'apps/workspace/core/**'
