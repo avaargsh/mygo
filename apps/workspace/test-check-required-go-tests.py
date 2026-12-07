@@ -49,6 +49,19 @@ class RequiredEvidenceTests(unittest.TestCase):
         events[1:1] = [event('run', 'TestOptional'), event('skip', 'TestOptional')]
         self.check(events, ok=True)
 
+    def test_optional_failure_contradicts_package_pass(self):
+        events = complete()
+        events[1:1] = [event('run', 'TestOptional'), event('fail', 'TestOptional')]
+        self.check(events)
+
+    def test_child_cannot_run_before_required_parent(self):
+        self.check([event('start'), event('run', CHILD), event('pass', CHILD),
+                    event('run', TEST), event('pass', TEST), event('pass')])
+
+    def test_parent_cannot_pass_before_required_child(self):
+        self.check([event('start'), event('run', TEST), event('run', CHILD),
+                    event('pass', TEST), event('pass', CHILD), event('pass')])
+
     def test_incomplete_or_invalid_lifecycle(self):
         cases = {
             'pass-only': [event('pass', TEST), event('pass', CHILD)],
