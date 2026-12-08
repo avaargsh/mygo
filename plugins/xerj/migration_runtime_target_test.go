@@ -19,8 +19,9 @@ func runtimeTargetFixture(t *testing.T) (*MigrationJournal, MigrationIdentity, O
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = CopyOfflineMigrationSnapshot(context.Background(), p.BaselineData, p.RollbackData, id.BaselineSHA256); err != nil {
-		t.Fatal(err)
+	writeMigrationSnapshotFixture(t, p.RollbackData)
+	if copied, err := FingerprintOfflineMigrationTree(context.Background(), p.RollbackData); err != nil || copied != id.BaselineSHA256 {
+		t.Fatalf("rollback fixture differs from baseline: %q %v", copied, err)
 	}
 	return j, id, p, r.History[6].EvidenceSHA256
 }
