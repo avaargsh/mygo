@@ -15,6 +15,9 @@ on:
       - 'apps/workspace/smoke-search-model-linux.sh'
       - 'apps/workspace/smoke-search-xerj-ranking-linux.sh'
       - 'apps/workspace/smoke-search-xerj-upgrade-linux.sh'
+      - 'apps/workspace/xerj-snapshot-manifest-linux.sh'
+      - 'apps/workspace/copy-xerj-snapshot-linux.sh'
+      - 'apps/workspace/test-xerj-snapshot-manifest-linux.sh'
       - 'apps/workspace/preserve-smoke-service-logs.sh'
       - 'apps/workspace/test-preserve-smoke-service-logs.sh'
       - 'apps/workspace/verify-real-model-candidate.sh'
@@ -70,6 +73,8 @@ jobs:
         run: bash apps/workspace/test-verify-real-model-candidate.sh
       - name: Test safe failure-log preservation
         run: bash apps/workspace/test-preserve-smoke-service-logs.sh
+      - name: Test cold snapshot manifest
+        run: bash apps/workspace/test-xerj-snapshot-manifest-linux.sh
       - name: Test real-model workflow wiring
         run: python3 apps/workspace/test-real-model-workflow-wiring.py
       - name: Test installed model HTTP fixture
@@ -186,6 +191,13 @@ jobs:
             github.com/egoist/mygo/apps/workspace/cmd/mygo::TestSearchHTTPDrainAndRestart \
             github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceSearchErrorAndRecovery \
             github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceSearchOutlivesLastTabAtDefaultSize \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceManagedMigrationConfig \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceManagedMigrationUI \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceManagedMigrationRecoveryRequiredUI \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceManagedMigrationSwitchDuringStart \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceManagedMigrationExitAndQuitDrain \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceManagedMigrationExitAndQuitDrain/quit \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceManagedMigrationExitAndQuitDrain/unexpected-exit \
             github.com/egoist/mygo/apps/workspace/cmd/mygo::TestSearchSplitPaneQueryAndResults \
             github.com/egoist/mygo/apps/workspace/cmd/mygo::TestSearchSplitPaneQueryAndResults/Split_right \
             github.com/egoist/mygo/apps/workspace/cmd/mygo::TestSearchSplitPaneQueryAndResults/Split_down \
@@ -268,10 +280,14 @@ jobs:
           diff -u ../../../../linux-go-notices.modules "$tmp/go-modules"
           sha256sum mygo-workspace_0.1.0_amd64.deb mygo-workspace-0.1.0-linux-amd64.tar.gz install.sh GO-BUILD-INFO.txt > SHA256SUMS
           sha256sum -c SHA256SUMS
+      - name: Build installed recovery fixture
+        run: CGO_ENABLED=1 go test -race -c -o "$RUNNER_TEMP/mygo-recovery-test" ./plugins/xerj
       - name: Verify installed user application
         env:
           NO_AT_BRIDGE: '0'
         run: |
+          export MYGO_WORKSPACE_RECOVERY_TEST_BINARY="$RUNNER_TEMP/mygo-recovery-test"
+          test -x "$MYGO_WORKSPACE_RECOVERY_TEST_BINARY"
           bash -n apps/workspace/smoke-install-linux.sh
           python3 apps/workspace/test-installed-payload-linux.py
           if [[ "$MYGO_VERIFY_INSTALLED_SEARCH" == true ]]; then
@@ -292,6 +308,8 @@ jobs:
         env:
           NO_AT_BRIDGE: '0'
         run: |
+          export MYGO_WORKSPACE_RECOVERY_TEST_BINARY="$RUNNER_TEMP/mygo-recovery-test"
+          test -x "$MYGO_WORKSPACE_RECOVERY_TEST_BINARY"
           deb=apps/workspace/cmd/mygo/dist/linux-amd64/mygo-workspace_0.1.0_amd64.deb
           test "$(dpkg-query -W -f='${db:Status-Status}' mygo-workspace 2>/dev/null || true)" != installed
           bash apps/workspace/smoke-install-linux.sh "${deb%/*}" --verify-deb
@@ -304,9 +322,17 @@ jobs:
           fi
           sudo apt-get remove -y mygo-workspace
           trap - EXIT
-          test ! -e /usr/bin/mygo-workspace && test ! -L /usr/bin/mygo-workspace
-          test ! -e /usr/share/doc/mygo-workspace/copyright
-          echo 'PASS: apt removal cleaned up the launcher and copyright'
+          case "$(dpkg-query -W -f='${db:Status-Status}' mygo-workspace 2>/dev/null || true)" in
+            ''|not-installed) ;;
+            *) echo 'FAIL: package remains in the installed database' >&2; exit 1 ;;
+          esac
+          for path in /usr/bin/mygo-workspace /opt/mygo-workspace /usr/share/doc/mygo-workspace /usr/share/applications/mygo-workspace.desktop; do
+            if [[ -e "$path" || -L "$path" ]]; then
+              echo "FAIL: apt removal left $path" >&2
+              exit 1
+            fi
+          done
+          echo 'PASS: apt removal cleaned up the package, launcher, bundle, documentation and desktop entry'
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         with:
@@ -500,6 +526,8 @@ jobs:
           bash plugins/xerj/smoke-retrieval-quality-linux.sh \
             "$work/xerj-1.0.0-rc.103-x86_64-unknown-linux-musl.tar.gz" \
             "$work/xerj-1.0.0-rc.105-x86_64-unknown-linux-musl.tar.gz" \
+            "$evidence/xerj-migration-review.json" \
+            "$evidence/xerj-migration-selection.json" \
             2>&1 | tee "$evidence/xerj-quality-smoke.log"
       - name: Run real Search to Chat to archive inference
         id: real_model

@@ -71,6 +71,7 @@ not infer a resume decision from a restored Tab.
 | --- | --- | --- |
 | Browser | Unmount the WebView when not shown; keep its session in the current process. | Close page releases the WebView; Go navigates. |
 | Terminal | Keep the current shell when the view is hidden. | Start shell or Close terminal; no shell starts on restore. |
+| Managed migration Search (explicit Linux preview) | Retain on tab detach only; workspace switch revokes the one-shot runtime and drops results. Final app quit drains all owned workers. | Explicit start/stop with independently authorized process-local config; no start from layout, no automatic fallback or replay. Abrupt or abnormal runtime exit retains the shared cold-recovery fence; explicit offline recovery is separate from launch. |
 | Chat | Keep the selected instance's draft and current generation in memory as applicable. Other instances are independent. | Send, Stop generation, or explicitly save/load an archive. |
 | Run History | A view of process-local Chat run metadata, independent of the conversation and its archive. | Stop targets one active run by its execution identity. |
 | Agent background task | Closing or switching a future Agent view must not cancel its run. | The runtime owns start, cancel, retry, checkpoint, and policy-authorized resume. |

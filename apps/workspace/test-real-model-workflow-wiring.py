@@ -62,11 +62,38 @@ def check_installed_search_lanes(lines: list[str]) -> None:
             fail(f'installed acceptance step must not be skipped or ignore failure: {name}')
         if step.count(gate) != 1:
             fail(f'missing or duplicate installed Search gate in {name}')
+        for required in (
+            '          export MYGO_WORKSPACE_RECOVERY_TEST_BINARY="$RUNNER_TEMP/mygo-recovery-test"',
+            '          test -x "$MYGO_WORKSPACE_RECOVERY_TEST_BINARY"',
+        ):
+            if step.count(required) != 1 or step.index(required) >= step.index(gate):
+                fail(f'installed recovery fixture omitted before launch in {name}: {required}')
         expected = [gate, '            ' + prefix + runner + search + install + args,
                     '          else', '            ' + runner + install + args, '          fi']
         index = step.index(gate)
         if step[index:index + len(expected)] != expected:
             fail(f'installed Search command or fallback mismatch in {name}')
+
+        if name == 'Verify apt-installed application':
+            # Native tests must execute before removal, then assert both the
+            # package database and every package-owned installation surface.
+            removal = [
+                '          sudo apt-get remove -y mygo-workspace',
+                '          trap - EXIT',
+                """          case "$(dpkg-query -W -f='${db:Status-Status}' mygo-workspace 2>/dev/null || true)" in""",
+                "            ''|not-installed) ;;",
+                "            *) echo 'FAIL: package remains in the installed database' >&2; exit 1 ;;",
+                '          esac',
+                '          for path in /usr/bin/mygo-workspace /opt/mygo-workspace /usr/share/doc/mygo-workspace /usr/share/applications/mygo-workspace.desktop; do',
+                '            if [[ -e "$path" || -L "$path" ]]; then',
+                '              echo "FAIL: apt removal left $path" >&2',
+                '              exit 1',
+                '            fi',
+                '          done',
+                "          echo 'PASS: apt removal cleaned up the package, launcher, bundle, documentation and desktop entry'",
+            ]
+            if step[index + len(expected):] != removal:
+                fail('apt removal and complete cleanup assertions must follow native acceptance')
 
 
 def main() -> None:
@@ -172,6 +199,18 @@ def main() -> None:
             "MYGO_VERIFY_INSTALLED_SEARCH:")] != [installed_search_condition]:
         fail("installed Search gate must cover exact migration and evidence manual dispatch")
     check_installed_search_lanes(linux)
+    recovery_build = '        run: CGO_ENABLED=1 go test -race -c -o "$RUNNER_TEMP/mygo-recovery-test" ./plugins/xerj'
+    if linux.count(recovery_build) != 1 or linux.index(recovery_build) > linux.index('      - name: Verify installed user application'):
+        fail("installed recovery fixture must be built before package acceptance")
+    install_text = (WORKFLOW.parents[2] / "apps/workspace/smoke-install-linux.sh").read_text(encoding="utf-8")
+    for required in (
+        'MYGO_XERJ_WORKSPACE_BINARY="$launcher"',
+        "-test.run '^TestWorkspaceRecoveryCommandColdFixture$'",
+        'headless Workspace recovery cold fixture: 6 refusals, exact reconciliation, historical bytes and cold roots unchanged',
+        'PASS: installed launcher cold recovery command verified',
+    ):
+        if required not in install_text:
+            fail(f"installed recovery evidence missing: {required}")
 
     # Both Preview artifact steps must authorize the same exact candidate set.
     expected_preview_condition = (
@@ -289,6 +328,8 @@ def main() -> None:
     for required in (
         "bash plugins/xerj/smoke-retrieval-quality-linux.sh",
         "xerj-quality-smoke.log",
+        '"$evidence/xerj-migration-review.json"',
+        '"$evidence/xerj-migration-selection.json"',
         "xerj_quality_step_outcome=",
         "xerj-1.0.0-rc.103-x86_64-unknown-linux-musl.tar.gz",
         "xerj-1.0.0-rc.105-x86_64-unknown-linux-musl.tar.gz",
@@ -330,6 +371,71 @@ def main() -> None:
         fail("candidate-ref regression is missing from the Linux PR gate")
     if "bash apps/workspace/test-preserve-smoke-service-logs.sh" not in linux_text:
         fail("safe-log regression is missing from the Linux PR gate")
+    for required in (
+        "github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceManagedMigrationConfig",
+        "github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceManagedMigrationUI",
+        "github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceManagedMigrationRecoveryRequiredUI",
+        "github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceManagedMigrationSwitchDuringStart",
+        "github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceManagedMigrationExitAndQuitDrain",
+        "github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceManagedMigrationExitAndQuitDrain/quit",
+        "github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceManagedMigrationExitAndQuitDrain/unexpected-exit",
+    ):
+        if required not in linux_text:
+            fail(f"managed migration Workspace regression missing {required}")
+    quality_script = WORKFLOW.parents[2] / "plugins/xerj/smoke-retrieval-quality-linux.sh"
+    quality_text = quality_script.read_text(encoding="utf-8")
+    for required in (
+        'MYGO_XERJ_REVIEW_OUTPUT="$bundle"',
+        'MYGO_XERJ_EXPECTED_REVIEW_SHA256="$anchor"',
+        "github.com/egoist/mygo/plugins/xerj::TestMigrationReviewBundleArtifactLive",
+        'MYGO_XERJ_SELECTION_OUTPUT="$selection"',
+        'MYGO_XERJ_EXPECTED_SELECTION_SHA256="$selection_anchor"',
+        "github.com/egoist/mygo/plugins/xerj::TestMigrationSelectionArtifactLive",
+        'go test -race -c -o "$tmp/workspace-test" ./apps/workspace/cmd/mygo',
+        'MYGO_XERJ_WORKSPACE_TEST_BINARY="$tmp/workspace-test"',
+        'CGO_ENABLED=0 go build -o "$tmp/workspace" ./apps/workspace/cmd/mygo',
+        'MYGO_XERJ_WORKSPACE_BINARY="$tmp/workspace"',
+        "migration Workspace recovery CLI: 6 refusals, exact cold reconciliation, no launch verified",
+        "migration Workspace: owned candidate UI, exact ordered hits, host drain and cold fixture restore verified",
+        "github.com/egoist/mygo/plugins/xerj::TestOpenSelectedMigrationJournalReadOnly",
+        "github.com/egoist/mygo/plugins/xerj::TestMigrationSupervisorRejectsBeforeLaunch",
+        "github.com/egoist/mygo/plugins/xerj::TestMigrationLoopbackPortRejectsCompanionCollision",
+        "github.com/egoist/mygo/plugins/xerj::TestMigrationLoopbackPortRejectsCompanionCollision/occupied-plus-1",
+        "github.com/egoist/mygo/plugins/xerj::TestMigrationLoopbackPortRejectsCompanionCollision/occupied-plus-2",
+        "github.com/egoist/mygo/plugins/xerj::TestMigrationLoopbackPortExhausted",
+        "github.com/egoist/mygo/plugins/xerj::TestMigrationLoopbackPortCanceled",
+        "github.com/egoist/mygo/plugins/xerj::TestMigrationProcessStartIdentity",
+        "github.com/egoist/mygo/plugins/xerj::TestMigrationCrashFenceRecovery",
+        "migration crash fence: SIGKILL owner and child, opposite blocked, exact cold recovery verified",
+        "github.com/egoist/mygo/plugins/xerj::TestMigrationSearchActivationAndGuardedQueries",
+        "github.com/egoist/mygo/plugins/xerj::TestMigrationSearchActivationRejectsUnsafeInputs",
+        "github.com/egoist/mygo/plugins/xerj::TestMigrationSearchRuntimeLossDiscardsAndFences",
+        "github.com/egoist/mygo/plugins/xerj::TestVerifierMigrationWholeSectionLineRange",
+    ):
+        if required not in quality_text:
+            fail(f"offline migration review evidence gate missing {required}")
+    if "bash apps/workspace/test-xerj-snapshot-manifest-linux.sh" not in linux_text:
+        fail("cold snapshot manifest regression is missing from the Linux PR gate")
+    upgrade_script = WORKFLOW.parents[2] / "apps/workspace/smoke-search-xerj-upgrade-linux.sh"
+    upgrade_text = upgrade_script.read_text(encoding="utf-8")
+    if 'bash apps/workspace/xerj-snapshot-manifest-linux.sh "$1"' not in upgrade_text:
+        fail("cold snapshot smoke does not use the tested manifest helper")
+    if 'bash apps/workspace/copy-xerj-snapshot-linux.sh "$1" "$2" "$3"' not in upgrade_text:
+        fail("cold snapshot smoke does not use verified copy helper")
+    ordered = (
+        'run_ui baseline\nstop_node',
+        'manifest "$tmp/old/data" > "$tmp/snapshot.sha256"',
+        'copy_snapshot "$tmp/old/data" "$tmp/snapshot" "$tmp/snapshot.sha256"',
+        'copy_snapshot "$tmp/snapshot" "$tmp/upgraded/data" "$tmp/snapshot.sha256"',
+        'start_node "$new" "$tmp/upgraded"',
+        'copy_snapshot "$tmp/snapshot" "$tmp/restored/data" "$tmp/snapshot.sha256"',
+        'start_node "$old" "$tmp/restored"',
+    )
+    positions = [upgrade_text.find(marker) for marker in ordered]
+    if -1 in positions or any(left >= right for left, right in zip(positions, positions[1:])):
+        fail("cold snapshot source, candidate and rollback must be verified before launch")
+    if "cp -a" in upgrade_text:
+        fail("cold snapshot smoke must not bypass verified copy helper")
     if "python3 apps/workspace/test-real-model-workflow-wiring.py" not in linux_text:
         fail("workflow-wiring regression is not executed by the Linux PR gate")
     if "python3 -B apps/workspace/test-installed-model-fixture.py" not in linux_text:
@@ -343,6 +449,9 @@ def main() -> None:
         "apps/workspace/test-real-model-workflow-wiring.py",
         "apps/workspace/smoke-search-xerj-ranking-linux.sh",
         "apps/workspace/smoke-search-xerj-upgrade-linux.sh",
+        "apps/workspace/xerj-snapshot-manifest-linux.sh",
+        "apps/workspace/copy-xerj-snapshot-linux.sh",
+        "apps/workspace/test-xerj-snapshot-manifest-linux.sh",
         "apps/workspace/probe-installed-search-linux.py",
         "apps/workspace/test-installed-model-fixture.py",
     ):

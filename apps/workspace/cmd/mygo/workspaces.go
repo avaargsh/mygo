@@ -62,6 +62,9 @@ func (h *workspaceHost) useWorkspace(profile core.WorkspaceProfile) error {
 	}
 	if h.current != nil && h.current != s {
 		h.current.closeProviderPickers()
+		if search := h.current.searchSession(); search != nil {
+			search.stopManaged()
+		}
 	}
 	h.loaded[profile.ID], h.current = s, s
 	if h.window != nil {
@@ -212,6 +215,7 @@ func (h *workspaceHost) confirmClose(dialog func(mygo.MessageOptions) (mygo.Mess
 func (s *shell) closeContent() {
 	if search := s.searchSession(); search != nil {
 		search.stop()
+		search.stopManaged()
 	}
 	s.closeChats()
 	if session := s.content.Session("browser"); session != nil {
@@ -227,6 +231,21 @@ func (s *shell) closeContent() {
 	if t := s.terminalSession(); t != nil {
 		if err := t.Stop(); err != nil {
 			log.Print("terminal shutdown: ", err)
+		}
+	}
+}
+
+// Quit finalization runs after the native loop. Reap all managed workers
+// synchronously before the process can exit, even after window OnClosed.
+func (h *workspaceHost) drainManagedSearch() {
+	for _, s := range h.loaded {
+		if f := s.searchSession(); f != nil {
+			f.stopManaged()
+		}
+	}
+	for _, s := range h.loaded {
+		if f := s.searchSession(); f != nil {
+			_ = f.drainManaged() // worker already logs failures
 		}
 	}
 }

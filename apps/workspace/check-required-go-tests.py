@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Require complete named test and package lifecycles in a Go JSON log."""
+"""Require complete named tests and consistent observed lifecycles in a Go JSON log."""
 import argparse
 import json
 import sys
@@ -30,27 +30,34 @@ def main():
                     if action == 'start' and package_state[package] == 'pending':
                         package_state[package] = 'running'
                     elif action == 'pass' and package_state[package] == 'running' and all(
-                            state == 'passed' for name, state in test_state.items() if name.split('::')[0] == package):
+                            (state == 'passed' if name in required else state in ('passed', 'skipped'))
+                            for name, state in test_state.items() if name.split('::')[0] == package):
                         package_state[package] = 'passed'
                     else:
                         raise ValueError('invalid package lifecycle: '+package+' '+action)
-                elif key in required and action in ('run', 'pass', 'skip', 'fail'):
+                elif test and action in ('run', 'pass', 'skip'):
+                    # Optional tests may be skipped, but their observed run must
+                    # still have exactly one terminal event within the package.
                     if package_state[package] != 'running':
-                        raise ValueError('required test outside running package: '+key)
-                    if action == 'run' and test_state[key] == 'pending':
-                        if any(key.startswith(parent+'/') and state != 'running'
-                               for parent, state in test_state.items()):
+                        raise ValueError('test outside running package: '+key)
+                    state = test_state.get(key, 'pending')
+                    if action == 'run' and state == 'pending':
+                        if key in required and any(key.startswith(parent+'/') and test_state[parent] != 'running'
+                                                   for parent in required):
                             raise ValueError('required child outside running parent: '+key)
                         test_state[key] = 'running'
-                    elif action == 'pass' and test_state[key] == 'running':
-                        if any(child.startswith(key+'/') and state != 'passed'
-                               for child, state in test_state.items()):
+                    elif action == 'pass' and state == 'running':
+                        if key in required and any(child.startswith(key+'/') and test_state[child] != 'passed'
+                                                   for child in required):
                             raise ValueError('required parent passed before child: '+key)
                         test_state[key] = 'passed'
+                    elif action == 'skip' and state == 'running' and key not in required:
+                        test_state[key] = 'skipped'
                     else:
-                        raise ValueError('invalid required test lifecycle: '+key+' '+action)
+                        raise ValueError('invalid test lifecycle: '+key+' '+action)
         if any(state != 'passed' for state in package_state.values()) or any(
-                state != 'passed' for state in test_state.values()):
+                (state != 'passed' if name in required else state not in ('passed', 'skipped'))
+                for name, state in test_state.items()):
             raise ValueError('incomplete required test or package lifecycle')
     except (OSError, ValueError, AttributeError, TypeError) as error:
         print('FAIL: '+str(error), file=sys.stderr)

@@ -219,9 +219,15 @@ or upstream cancellation gate.
 The distribution gate compares TAR and DEB executable/library bytes with
 the exact clean build and verifies its VCS revision. The installed smoke
 checks the actual launcher target and installed executable/library/notice
-against the checksummed archive before launching either installation mode.
-The negative provenance regression runs without a display and must reject
-altered or symlinked payloads before execution.
+and update inventory against the checksummed archive before launching either
+installation mode. The desktop entry must also match the candidate (with the
+archive installer’s expected Exec rewrite, or directly from the DEB) and contain
+exactly one Exec pointing to the installed executable. The negative provenance
+regression rejects altered or symlinked inventories, notices and desktop entries
+as well as altered binaries/libraries before execution, without a display.
+The apt lane additionally requires removal from the installed package database
+and no remaining launcher, application bundle, documentation or desktop entry,
+including dangling links. The archive lane verifies user data preservation.
 
 ## Opt-in real Search → Chat → archive regression (Linux x64)
 
@@ -760,12 +766,118 @@ field. Results show a source path, a line when supplied and supported by the
 passage offset, and a plain-text excerpt. A source is a label, not a link or a verified citation.
 
 See [the XERJ adapter guide](../../plugins/xerj/README.md) to prepare a local
-node and look up its indexed slug. MyGo does not install or start XERJ,
-scan folders, create indices, or contact a remote node. Connection settings,
+node and look up its indexed slug. Ordinary Search does not install or start
+XERJ, scan folders, create indices, or contact a remote node. Connection settings,
 queries and results are not written to workspace state. Switching away from
 Search does not cancel a running query. To cancel it without reopening Search,
 choose **Sessions** and then **Cancel hidden search**. A saved Search tab
 reopens idle.
+
+### Explicit managed migration search (Linux amd64 only)
+
+Normal launches keep manual Search. An independently authorized local
+operator in a trusted, exclusive environment may start Workspace with:
+
+```sh
+mygo-workspace --migration-search-config /absolute/private/migration.json
+```
+
+This option is not a migration wizard or an approval mechanism. The file
+must be a regular, canonical, same-owner file with mode 0600 (no group or
+other permissions), at most 64 KiB; it is read once and never persisted by
+Workspace. Do not derive launch permission from a historical receipt or
+use a synthetic test receipt for real data. Bind the file to the currently
+active workspace ID (`default` or its local profile ID). Supply independent
+pins and the already-stopped approved plan:
+
+| JSON field | Meaning |
+|---|---|
+| `version` | 1 |
+| `workspace` | exact current local profile ID |
+| `journal` | absolute existing selected journal path |
+| `identity` | independent `MigrationIdentity` (id, plan_sha256, baseline_sha256, corpus_sha256) |
+| `plan` | `OfflineMigrationPlan` JSON fields: FromVersion, FromSHA256, ToVersion, ToSHA256, BaselineData, CandidateData, RollbackData, Corpus, LegacyPrefix, FreshPrefix |
+| `selection_sha256` | independently retained terminal selection digest |
+| `choice` | CANDIDATE or ROLLBACK, never automatic |
+| `binary` | absolute pinned XERJ binary path for that choice |
+| `expected` | map of exact approved index slugs to {"Expected":{"relative-source-path":"independent-content-sha256"}} |
+
+The operator must independently authorize the action, prove shutdown,
+control stable roots and binaries, and keep the local host trusted. The
+historical journal is opened read-only; a nonterminal journal is rejected
+without recording interruption. No automatic launch on config load,
+layout restore or tab open. Open Search, check the exact target and root,
+and explicitly choose **Start selected migration runtime**. The app
+prepares and starts the child on a worker; the UI displays Starting,
+Ready, Stopping, Stopped or Unavailable. Only Ready permits queries,
+through the guarded service; manual endpoint/index editing is unavailable
+in this mode. Managed excerpts are not offered to Chat.
+
+Stop cancels pending reads, clears visible results, and reaps the owned
+child in the background. Closing a Search tab retains the session;
+**Sessions → Stop hidden migration runtime** stops it. Switching away
+from the authorized workspace (not merely switching tabs) irrevocably
+revokes the managed attempt. Application close requests cancellation;
+final quit drains owned workers and canceled requests even if the Search
+tab is hidden. No automatic fallback, retry, restart or persisted activation.
+To return to normal manual Search, relaunch without the option. A new
+managed attempt needs fresh independent authorization and cold verification.
+
+On Linux an abrupt owner exit or abnormal owned-child exit retains a shared
+runtime fence that blocks both explicit choices. The UI shows an offline
+recovery requirement (or an active owner), without restarting or falling
+back. Recovery is a separate, headless invocation:
+
+```sh
+mygo --recover-migration-search-config /absolute/private/config.json
+```
+
+Use the **original** private config, matching active workspace, identity,
+receipt and choice. First independently establish that all previous engines
+are stopped and restore the exact authorized cold contents **in the original
+directory inode**. The command only reconciles a recognized marker under
+both locks and rechecks cold fingerprints; it never restores data, signals
+PIDs, modifies the journal or launches XERJ. A malformed/partial marker,
+changed directory identity or mismatched config requires offline
+investigation. A successful command exits; a fresh explicitly authorized
+launch is still necessary.
+
+This is an explicit local preview for the pinned rc.103/105 migration, not
+a production multi-user or process-tree supervisor, filesystem power-loss
+guarantee or formal authorization service. See the [XERJ runtime boundaries](../../plugins/xerj/README.md).
+The disposable smoke builds both the Workspace UI Tester and the actual
+Workspace main executable. It exercises the real candidate, kills a
+separately owned real XERJ runtime, and invokes the headless recovery command
+on that crash marker. Wrong workspace, choice and receipt, a held lock,
+dirty contents, and repeated recovery must fail closed; exact cold recovery
+must succeed without altering the original config, journal or cold tree.
+The harness then explicitly launches again and verifies both runtime targets.
+An independent command-only test can also run without a display or engine:
+
+```sh
+CGO_ENABLED=0 go build -o /tmp/mygo-recovery-cli ./apps/workspace/cmd/mygo
+MYGO_XERJ_WORKSPACE_BINARY=/tmp/mygo-recovery-cli \
+  go test -race -count=1 -run '^TestWorkspaceRecoveryCommandColdFixture$' ./plugins/xerj
+```
+
+The command-only fixture uses deliberately absent engine files; its success
+is evidence of cold reconciliation, not of engine startup or native GUI
+behavior. The Linux distribution CI also runs it through the verified
+installed TAR launcher and apt-installed DEB launcher before native UI
+acceptance. The smoke refuses a skipped test and requires its exact success
+evidence. On a host with the distribution files and their SHA256SUMS but
+no display, the disposable user-install lane can be run separately:
+
+```sh
+CGO_ENABLED=1 go test -race -c -o /tmp/mygo-recovery-test ./plugins/xerj
+MYGO_WORKSPACE_RECOVERY_TEST_BINARY=/tmp/mygo-recovery-test \
+  bash apps/workspace/smoke-install-linux.sh \
+  apps/workspace/cmd/mygo/dist/linux-amd64 --headless-recovery
+```
+
+This mode verifies installed payload provenance, recovery command behavior,
+and user uninstall cleanup/data preservation only. It never starts the native
+GUI and does not replace either CI package lane's visible-startup checks.
 
 ### Use a Search excerpt in Chat
 
@@ -1357,8 +1469,8 @@ field. Results show a source path, a line when supplied and supported by the
 passage offset, and a plain-text excerpt. A source is a label, not a link or a verified citation.
 
 See [the XERJ adapter guide](../../plugins/xerj/README.md) to prepare a local
-node and look up its indexed slug. MyGo does not install or start XERJ,
-scan folders, create indices, or contact a remote node. Connection settings,
+node and look up its indexed slug. Ordinary Search does not install or start
+XERJ, scan folders, create indices, or contact a remote node. Connection settings,
 queries and results are not written to workspace state. Switching away from
 Search does not cancel a running query. To cancel it without reopening Search,
 choose **Sessions** and then **Cancel hidden search**. A saved Search tab
@@ -1956,8 +2068,8 @@ field. Results show a source path, a line when supplied and supported by the
 passage offset, and a plain-text excerpt. A source is a label, not a link or a verified citation.
 
 See [the XERJ adapter guide](../../plugins/xerj/README.md) to prepare a local
-node and look up its indexed slug. MyGo does not install or start XERJ,
-scan folders, create indices, or contact a remote node. Connection settings,
+node and look up its indexed slug. Ordinary Search does not install or start
+XERJ, scan folders, create indices, or contact a remote node. Connection settings,
 queries and results are not written to workspace state. Switching away from
 Search does not cancel a running query. To cancel it without reopening Search,
 choose **Sessions** and then **Cancel hidden search**. A saved Search tab

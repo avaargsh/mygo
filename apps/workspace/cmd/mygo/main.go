@@ -278,6 +278,27 @@ func main() {
 	if err != nil {
 		log.Fatalf("Cannot open Workspace (existing files preserved): %v", err)
 	}
+	if len(os.Args) > 1 && os.Args[1] == "--recover-migration-search-config" {
+		if len(os.Args) != 3 {
+			log.Fatal("Usage: mygo --recover-migration-search-config /absolute/private/config.json")
+		}
+		if err := recoverMigrationSearchConfig(h, os.Args[2]); err != nil {
+			log.Fatalf("Managed migration recovery rejected: %v", err)
+		}
+		fmt.Println("Recovered cold runtime fence. Nothing launched; fresh explicit authorization is required.")
+		return
+	}
+	if len(os.Args) == 3 && os.Args[1] == "--migration-search-config" {
+		if err := configureMigrationSearch(h, os.Args[2]); err != nil {
+			log.Fatalf("Managed migration config rejected: %v", err)
+		}
+	} else if len(os.Args) > 1 && os.Args[1] == "--migration-search-config" {
+		log.Fatal("Usage: mygo --migration-search-config /absolute/private/config.json")
+	}
+	// OnQuit also covers the framework's forced loop stop. No managed
+	// worker calls synchronous native APIs, so final cleanup cannot need
+	// the UI loop. Normal close/switch only request cancellation.
+	mygo.App.OnQuit(h.drainManagedSearch)
 	applyTheme(h.current.theme)
 	mygo.App.OnBeforeQuit(func(e *mygo.QuitEvent) {
 		if e.SessionEnding {
@@ -327,7 +348,9 @@ func main() {
 			}
 		})
 	})
-	if err := mygo.App.Run(); err != nil {
+	err = mygo.App.Run()
+	h.drainManagedSearch()
+	if err != nil {
 		log.Fatal(err)
 	}
 }
