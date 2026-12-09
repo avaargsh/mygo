@@ -5,6 +5,31 @@ Personal AI Workspace — Universal Content, Local-first, Agent-native, MCP-nati
 This is an independent product layer within the existing MyGo Go module.
 It does not change framework APIs or require a second module.
 
+## Current preview readiness
+
+The release target is Linux x64 first; the framework's platform support
+does not imply that Workspace has passed equivalent desktop acceptance on
+macOS or Windows. The historical evidence below applies only to the tested
+slices and toolchains, not automatically to the current commit.
+
+Before publishing a preview, record the exact candidate SHA, Go version,
+platform, workflow run URL, and outcome of each gate:
+
+| Gate | Required evidence |
+| --- | --- |
+| Workspace Gate | Successful build, package tests, race, vet and native E2E for the candidate; record skipped steps separately. |
+| Search | Pinned installed XERJ smoke on the relevant main-branch candidate; verify an explicit excerpt attachment. |
+| Workspace switching | Create two workspaces; verify independent notes/layouts, retained live sessions, last selection on restart and cancellation of close with hidden unsaved changes. |
+| Chat | Verify explicit save/load of a local plaintext archive, excluded API keys/drafts, explicit connection confirmation on load and no automatic send on restore. |
+| Desktop smoke | Real graphical host: WebView focus/mount, terminal start/exit/release, Files grant/revoke, split and theme restore. |
+| Distribution | Install and launch the exact DEB and per-user tar.gz in separate clean environments; verify checksums, notices and uninstall behavior. |
+
+Use the existing [Workspace Gate workflow](../../.github/workflows/workspace-gate.yml)
+for automated evidence and the manual first-session checks below for real
+desktop/distribution evidence. A missing result is **not verified**, not a
+pass. Keep release artifacts unpublished until the required evidence exists.
+Do not treat isolated Go 1.23.2 slice tests as Go 1.27.4 release verification.
+
 ## Linux x64 preview: first session
 
 Use all files from the same Ubuntu x64 preview bundle. Extract the bundle
@@ -175,8 +200,9 @@ Open Notes from the toolbar, type Markdown source, and click Save note.
 The note is stored as UTF-8 in notes.md next to state.json (1 MiB maximum).
 Layout saving and note saving are independent. Closing and reopening the
 Notes tab in the same process retains unsaved edits; the status area offers
-Save note changes even when its tab is closed. Save before exiting: there is
-no quit confirmation or automatic draft recovery yet. On restart saved
+Save note changes even when its tab is closed. Closing the window checks unsaved notes and layout changes, including in
+hidden loaded workspaces, and offers save, discard or cancel. There is no
+automatic draft recovery after an unexpected process exit. On restart saved
 notes are read when their session is opened or restored. Invalid note data
 is rejected rather than overwritten by opening. This is one local note,
 not a full note library or conflict-aware multi-instance editor.
@@ -409,8 +435,10 @@ prompt and prior completed turns, plus one Search excerpt when you choose
 to attach it. Once a send is accepted,
 the endpoint and model are bound to the conversation; clear it to switch.
 The password field is cleared after accepting a send and on window close.
-No credential or chat history is persisted; clearing a Go string is not
-a guarantee of secure memory erasure.
+Credentials and unsent drafts are not archived. Chat history is not saved
+automatically; explicit Save chat archive writes a local plaintext archive.
+Loading an archive requires confirming the model connection before sending.
+Clearing a Go string is not a guarantee of secure memory erasure.
 
 The concurrent model.ChatSession supports one worker per session, snapshots,
 incremental text, cancellation with a stopping state, and a terminal outcome.
@@ -421,9 +449,10 @@ and supported finish reason. Limits: 32 turns, 32 KiB prompt, 256 KiB reply,
 The view polls active snapshots at 100 ms intervals, with no direct UI callback
 from the network worker. Closing a tab retains its session. Hidden generation
 can be stopped from the status area; closing the window requests cancellation.
-Chat is a singleton, memory-only, text-only conversation, not a tool-executing
-Agent. No automatic retries, reconnection, conversation persistence, model
-profiles, keychain integration, or token accounting.
+Chat is text-only, not a tool-executing Agent. The current content lifecycle
+supports independent Chat instances and explicit archives; live runs remain
+process-local. There are no automatic retries, reconnection, model profiles,
+keychain integration, or token accounting.
 
 Evidence: Go 1.23.2 isolated model package, RED compilation failure before
 ChatSession implementation and GREEN after. 15 top-level tests passed
