@@ -120,6 +120,61 @@ def check_windows_cross_target(workspace):
         fail("Windows cross-target vet and test compilation must run after JS build without skipping failures")
 
 
+def check_windows_installer_lane(lines, evidence_branch):
+    if lines.count("  windows-installer-native:") != 1:
+        fail("native Windows diagnostic job missing or duplicated")
+    lane = job_block(lines, "windows-installer-native")
+    condition = ("    if: github.event_name == 'workflow_dispatch' && "
+                 f"github.ref == 'refs/heads/{evidence_branch}'")
+    if [line for line in lane if line.lstrip().startswith("if:")] != [condition]:
+        fail("native Windows diagnostics must be restricted to exact manual evidence ref")
+    if any(line.lstrip().startswith(("continue-on-error:", "strategy:")) for line in lane):
+        fail("native Windows diagnostics must not suppress failures or vary the runner")
+    required = [
+        "    runs-on: windows-latest",
+        "      GOTOOLCHAIN: local",
+        "      CGO_ENABLED: '0'",
+        "        shell: bash",
+        "          ref: ${{ github.sha }}",
+        "          persist-credentials: false",
+        "          EXPECTED_SHA: ${{ github.sha }}",
+        '          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"',
+        "          go-version: '1.27.4'",
+        "          bun-version-file: .bun-version",
+        '          test "$RUNNER_OS" = Windows',
+        '          test "$RUNNER_ARCH" = X64',
+        '          test "$(go env GOOS)" = windows',
+        '          test "$(go env GOARCH)" = amd64',
+        '          test "$(go env GOVERSION)" = go1.27.4',
+        "          go mod download",
+        "          go mod verify",
+        "          bun install --frozen-lockfile",
+        "          bun run build",
+        "      - name: Require native installer lifecycle fixtures",
+        "        run: |",
+        "          set -euo pipefail",
+        "          go test -json -count=1 -timeout=10m -run '^(TestWindowsInstaller|TestWindowsInstallerDisplayName|TestWindowsInstallerSharedFolder)$' ./cmd/mygo | tee \"$RUNNER_TEMP/windows-installer-tests.jsonl\"",
+        '          python apps/workspace/check-required-go-tests.py "$RUNNER_TEMP/windows-installer-tests.jsonl" \\',
+        "            github.com/egoist/mygo/cmd/mygo::TestWindowsInstaller \\",
+        "            github.com/egoist/mygo/cmd/mygo::TestWindowsInstallerDisplayName \\",
+        "            github.com/egoist/mygo/cmd/mygo::TestWindowsInstallerSharedFolder",
+        "      - name: Build unsigned Workspace NSIS candidate",
+        "        run: |",
+        "          set -euo pipefail",
+        "          go run ./cmd/mygo build -platform windows/amd64 apps/workspace/cmd/mygo",
+        "          setup=apps/workspace/cmd/mygo/dist/windows-amd64/mygo-workspace-setup-0.1.0-amd64.exe",
+        '          test -s "$setup"',
+        '          sha256sum "$setup"',
+    ]
+    cursor = 0
+    for line in required[:19]:
+        if lane.count(line) != 1 or line not in lane[cursor:]:
+            fail(f"native Windows diagnostics missing or out of order: {line}")
+        cursor = lane.index(line) + 1
+    start = lane.index(required[19]) if required[19] in lane else -1
+    if start < cursor or lane[start:] != required[19:]:
+        fail("native installer fixtures and Workspace NSIS build must execute exactly as required")
+
 def main() -> None:
     if not WORKFLOW.is_file():
         fail(f"workflow file not found: {WORKFLOW}")
@@ -166,6 +221,7 @@ def main() -> None:
     )
     workspace = job_block(gate_lines, "workspace-linux")
     check_windows_cross_target(workspace)
+    check_windows_installer_lane(gate_lines, evidence_branch)
     if workspace.count(expected_evidence_gate) != 1:
         fail("Workspace Gate must restrict migration-base PRs to the exact evidence candidate")
     evidence_step = "      - name: Test required Go evidence checker"

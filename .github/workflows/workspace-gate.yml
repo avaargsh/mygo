@@ -112,3 +112,62 @@ jobs:
           python3 apps/workspace/check-required-go-tests.py "$RUNNER_TEMP/workspace-native-tests.jsonl" \
             github.com/egoist/mygo/internal/e2e::TestWorkspaceNativePTY \
             github.com/egoist/mygo/internal/e2e::TestWorkspaceNativeTwoWebViews
+
+  windows-installer-native:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fix/go-evidence-lifecycle-20261207'
+    name: Workspace Windows AMD64 installer diagnostics
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      GOTOOLCHAIN: local
+      CGO_ENABLED: '0'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify tested source
+        env:
+          EXPECTED_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          printf 'commit=%s tree=%s\n' "$(git rev-parse HEAD)" "$(git rev-parse 'HEAD^{tree}')"
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.27.4'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - name: Verify native toolchain and modules
+        run: |
+          set -euo pipefail
+          test "$RUNNER_OS" = Windows
+          test "$RUNNER_ARCH" = X64
+          test "$(go env GOOS)" = windows
+          test "$(go env GOARCH)" = amd64
+          test "$(go env GOVERSION)" = go1.27.4
+          go mod download
+          go mod verify
+      - name: Build embedded JavaScript packages
+        run: |
+          bun install --frozen-lockfile
+          bun run build
+      - name: Require native installer lifecycle fixtures
+        run: |
+          set -euo pipefail
+          go test -json -count=1 -timeout=10m -run '^(TestWindowsInstaller|TestWindowsInstallerDisplayName|TestWindowsInstallerSharedFolder)$' ./cmd/mygo | tee "$RUNNER_TEMP/windows-installer-tests.jsonl"
+          python apps/workspace/check-required-go-tests.py "$RUNNER_TEMP/windows-installer-tests.jsonl" \
+            github.com/egoist/mygo/cmd/mygo::TestWindowsInstaller \
+            github.com/egoist/mygo/cmd/mygo::TestWindowsInstallerDisplayName \
+            github.com/egoist/mygo/cmd/mygo::TestWindowsInstallerSharedFolder
+      - name: Build unsigned Workspace NSIS candidate
+        run: |
+          set -euo pipefail
+          go run ./cmd/mygo build -platform windows/amd64 apps/workspace/cmd/mygo
+          setup=apps/workspace/cmd/mygo/dist/windows-amd64/mygo-workspace-setup-0.1.0-amd64.exe
+          test -s "$setup"
+          sha256sum "$setup"
