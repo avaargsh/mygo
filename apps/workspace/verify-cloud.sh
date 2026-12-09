@@ -14,11 +14,17 @@ trap 'rc=$?; echo "Verification exit=$rc; evidence=$out"' EXIT
 export GOTOOLCHAIN=local
 printf 'Commit: '; git rev-parse HEAD
 printf 'Toolchain: '; go version
-printf 'Module minimum: '; awk '$1=="go" {print $2; exit}' go.mod
-if [[ -n $(git status --porcelain --untracked-files=no) ]]; then
-  echo 'WARNING: tracked checkout is modified; evidence is not attributable solely to HEAD.'
+required=$(awk '$1=="go" {print $2; exit}' go.mod)
+printf 'Required toolchain: go%s\n' "$required"
+if [[ -z $required || $(go env GOVERSION) != "go$required" ]]; then
+  echo 'FAIL: release verification requires the exact module Go version.' >&2
+  exit 2
 fi
-# The module-aware commands enforce the minimum Go version in go.mod.
+status=$(git status --porcelain --untracked-files=all)
+if [[ -n $status ]]; then
+  echo 'FAIL: use a clean checkout; evidence must be attributable to HEAD.' >&2
+  exit 2
+fi
 go mod download
 go mod verify
 go test -count=1 ./apps/workspace/...
