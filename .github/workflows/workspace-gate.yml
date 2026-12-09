@@ -23,6 +23,11 @@ jobs:
       GOTOOLCHAIN: local
     steps:
       - uses: actions/checkout@v7
+      - name: Verify release preflight regression
+        run: |
+          bash -n apps/workspace/verify-cloud.sh
+          bash -n apps/workspace/verify-cloud-test.sh
+          bash apps/workspace/verify-cloud-test.sh
       - uses: actions/setup-go@v6
         with:
           go-version: '1.27.4'
