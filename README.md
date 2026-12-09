@@ -108,6 +108,15 @@ func main() {
 }
 ```
 
+## MyGo Workspace
+
+[MyGo Workspace](apps/workspace/README.md) is a separate personal AI
+workspace product built on this framework: local workspaces, native split
+panes, Browser, Terminal, Notes, Files, Chat and local Search. The Linux x64
+preview has its own [release readiness gates](apps/workspace/README.md#current-preview-readiness).
+Framework platform support is not a claim that the Workspace preview has
+been accepted on every platform.
+
 ## Getting started
 
 With [Go](https://go.dev/dl/) 1.27.4+ and [Bun](https://bun.sh), create an app
