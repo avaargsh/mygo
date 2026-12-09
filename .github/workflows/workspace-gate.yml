@@ -71,6 +71,16 @@ jobs:
         run: |
           bun install --frozen-lockfile
           bun run build
+      - name: Cross-check Windows AMD64 Workspace and XERJ tests
+        env:
+          GOOS: windows
+          GOARCH: amd64
+          CGO_ENABLED: '0'
+        run: |
+          set -euo pipefail
+          go vet ./apps/workspace/... ./plugins/xerj ./plugins/terminal/...
+          go test -c -o "$RUNNER_TEMP/mygo-xerj-windows-amd64.test.exe" ./plugins/xerj
+          test -s "$RUNNER_TEMP/mygo-xerj-windows-amd64.test.exe"
       - name: XERJ adapter and native search example gate
         env:
           MYGO_XERJ_LIVE: '0'

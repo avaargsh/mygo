@@ -96,6 +96,30 @@ def check_installed_search_lanes(lines: list[str]) -> None:
                 fail('apt removal and complete cleanup assertions must follow native acceptance')
 
 
+def check_windows_cross_target(workspace):
+    windows_step = "      - name: Cross-check Windows AMD64 Workspace and XERJ tests"
+    expected_windows_step = [
+        windows_step,
+        "        env:",
+        "          GOOS: windows",
+        "          GOARCH: amd64",
+        "          CGO_ENABLED: '0'",
+        "        run: |",
+        "          set -euo pipefail",
+        "          go vet ./apps/workspace/... ./plugins/xerj ./plugins/terminal/...",
+        '          go test -c -o "$RUNNER_TEMP/mygo-xerj-windows-amd64.test.exe" ./plugins/xerj',
+        '          test -s "$RUNNER_TEMP/mygo-xerj-windows-amd64.test.exe"',
+    ]
+    if workspace.count(windows_step) != 1:
+        fail("Workspace Gate Windows cross-target regression missing or duplicated")
+    windows_index = workspace.index(windows_step)
+    if (workspace[windows_index:windows_index+len(expected_windows_step)] != expected_windows_step or
+            workspace[windows_index+len(expected_windows_step):windows_index+len(expected_windows_step)+1] != [
+                "      - name: XERJ adapter and native search example gate"] or
+            workspace[windows_index-1:windows_index] != ["          bun run build"]):
+        fail("Windows cross-target vet and test compilation must run after JS build without skipping failures")
+
+
 def main() -> None:
     if not WORKFLOW.is_file():
         fail(f"workflow file not found: {WORKFLOW}")
@@ -141,6 +165,7 @@ def main() -> None:
         "github.event.pull_request.head.repo.full_name == github.repository)"
     )
     workspace = job_block(gate_lines, "workspace-linux")
+    check_windows_cross_target(workspace)
     if workspace.count(expected_evidence_gate) != 1:
         fail("Workspace Gate must restrict migration-base PRs to the exact evidence candidate")
     evidence_step = "      - name: Test required Go evidence checker"
