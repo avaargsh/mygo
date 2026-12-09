@@ -2,7 +2,7 @@ name: Workspace Gate
 
 on:
   pull_request:
-    branches: [main, feat/xerj-local-retrieval, ci/mygo-real-model-diagnostics-20261204, feat/workspace-provider-inference-check-stacked-20261204, test/xerj-retrieval-quality-20261205, feat/preview-artifact-offline-verifier-20261207]
+    branches: [main, feat/xerj-local-retrieval, ci/mygo-real-model-diagnostics-20261204, feat/workspace-provider-inference-check-stacked-20261204, test/xerj-retrieval-quality-20261205, feat/preview-artifact-offline-verifier-20261207, feat/xerj-offline-migration-preflight-20261207]
   push:
     branches: [main, feat/workspace-m0-foundation, test/workspace-native-smoke, feat/xerj-local-retrieval, test/workspace-search-entry, fix/workspace-model-endpoint-port]
   workflow_dispatch:
@@ -16,6 +16,7 @@ concurrency:
 
 jobs:
   workspace-linux:
+    if: github.event_name != 'pull_request' || github.base_ref != 'feat/xerj-offline-migration-preflight-20261207' || (github.head_ref == 'fix/go-evidence-lifecycle-20261207' && github.event.pull_request.head.repo.full_name == github.repository)
     name: Workspace Linux build and tests
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -47,6 +48,8 @@ jobs:
         run: python3 -B apps/workspace/test-preview-producer-contract.py
       - name: Test required Go evidence checker
         run: python3 -B apps/workspace/test-check-required-go-tests.py
+      - name: Test real-model workflow wiring
+        run: python3 apps/workspace/test-real-model-workflow-wiring.py
       - uses: actions/setup-go@v6
         with:
           go-version: '1.27.4'
@@ -68,6 +71,16 @@ jobs:
         run: |
           bun install --frozen-lockfile
           bun run build
+      - name: Cross-check Windows AMD64 Workspace and XERJ tests
+        env:
+          GOOS: windows
+          GOARCH: amd64
+          CGO_ENABLED: '0'
+        run: |
+          set -euo pipefail
+          go vet ./apps/workspace/... ./plugins/xerj ./plugins/terminal/...
+          go test -c -o "$RUNNER_TEMP/mygo-xerj-windows-amd64.test.exe" ./plugins/xerj
+          test -s "$RUNNER_TEMP/mygo-xerj-windows-amd64.test.exe"
       - name: XERJ adapter and native search example gate
         env:
           MYGO_XERJ_LIVE: '0'
@@ -80,7 +93,7 @@ jobs:
       - name: Test workspace packages
         run: xvfb-run -a dbus-run-session -- go test -count=1 ./apps/workspace/...
       - name: Test Search on a pinned installed XERJ
-        if: github.event_name == 'pull_request' || github.ref == 'refs/heads/test/workspace-search-entry' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/fix/workspace-model-endpoint-port'
+        if: github.event_name == 'pull_request' || github.ref == 'refs/heads/test/workspace-search-entry' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/fix/workspace-model-endpoint-port' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fix/go-evidence-lifecycle-20261207')
         run: xvfb-run -a dbus-run-session -- bash apps/workspace/smoke-search-xerj-linux.sh
       - name: Race detection
         run: go test -race -count=1 ./apps/workspace/core ./apps/workspace/adapters/model ./apps/workspace/adapters/system ./apps/workspace/cmd/mygo
@@ -99,3 +112,99 @@ jobs:
           python3 apps/workspace/check-required-go-tests.py "$RUNNER_TEMP/workspace-native-tests.jsonl" \
             github.com/egoist/mygo/internal/e2e::TestWorkspaceNativePTY \
             github.com/egoist/mygo/internal/e2e::TestWorkspaceNativeTwoWebViews
+
+  windows-installer-native:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fix/go-evidence-lifecycle-20261207'
+    name: Workspace Windows AMD64 installer diagnostics
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      GOTOOLCHAIN: local
+      CGO_ENABLED: '0'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify tested source
+        env:
+          EXPECTED_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          printf 'commit=%s tree=%s\n' "$(git rev-parse HEAD)" "$(git rev-parse 'HEAD^{tree}')"
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.27.4'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - name: Verify native toolchain and modules
+        run: |
+          set -euo pipefail
+          test "$RUNNER_OS" = Windows
+          test "$RUNNER_ARCH" = X64
+          test "$(go env GOOS)" = windows
+          test "$(go env GOARCH)" = amd64
+          test "$(go env GOVERSION)" = go1.27.4
+          go mod download
+          go mod verify
+      - name: Build embedded JavaScript packages
+        run: |
+          bun install --frozen-lockfile
+          bun run build
+      - name: Require native installer lifecycle fixtures
+        run: |
+          set -euo pipefail
+          go test -json -count=1 -timeout=10m -run '^(TestWindowsInstaller|TestWindowsInstallerDisplayName|TestWindowsInstallerSharedFolder)$' ./cmd/mygo | tee "$RUNNER_TEMP/windows-installer-tests.jsonl"
+          python apps/workspace/check-required-go-tests.py "$RUNNER_TEMP/windows-installer-tests.jsonl" \
+            github.com/egoist/mygo/cmd/mygo::TestWindowsInstaller \
+            github.com/egoist/mygo/cmd/mygo::TestWindowsInstallerDisplayName \
+            github.com/egoist/mygo/cmd/mygo::TestWindowsInstallerSharedFolder
+      - name: Build unsigned Workspace NSIS candidate
+        run: |
+          set -euo pipefail
+          go run ./cmd/mygo build -platform windows/amd64 apps/workspace/cmd/mygo
+          setup=apps/workspace/cmd/mygo/dist/windows-amd64/mygo-workspace-setup-0.1.0-amd64.exe
+          test -s "$setup"
+          sha256sum "$setup"
+      - name: Stage unsigned Windows diagnostic artifact
+        run: |
+          set -euo pipefail
+          setup=apps/workspace/cmd/mygo/dist/windows-amd64/mygo-workspace-setup-0.1.0-amd64.exe
+          candidate="$RUNNER_TEMP/mygo-windows-installer-candidate"
+          test -s "$setup"
+          test -s "$RUNNER_TEMP/windows-installer-tests.jsonl"
+          mkdir "$candidate"
+          cp "$setup" "$candidate/"
+          cp "$RUNNER_TEMP/windows-installer-tests.jsonl" "$candidate/"
+          {
+            printf 'commit=%s\n' "$(git rev-parse HEAD)"
+            printf 'tree=%s\n' "$(git rev-parse 'HEAD^{tree}')"
+            printf 'run_id=%s\nrun_attempt=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+            printf 'toolchain=%s\n' "$(go version)"
+            printf 'scope=unsigned diagnostic; generic installer fixtures only; Workspace native launch unverified\n'
+          } > "$candidate/SOURCE-PROVENANCE.txt"
+          (
+            cd "$candidate"
+            sha256sum mygo-workspace-setup-0.1.0-amd64.exe windows-installer-tests.jsonl SOURCE-PROVENANCE.txt > SHA256SUMS
+            sha256sum -c SHA256SUMS
+          )
+      - name: Upload unsigned Windows diagnostic candidate (not a release)
+        uses: actions/upload-artifact@v4
+        with:
+          name: mygo-windows-installer-diagnostic-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/mygo-windows-installer-candidate/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Retain native installer fixture log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mygo-windows-installer-log-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/windows-installer-tests.jsonl
+          if-no-files-found: warn
+          retention-days: 7

@@ -27,6 +27,12 @@ type TextIndexVerifier struct {
 // Verify can be used as Manager.Rebuild's verifier callback. Unlike normal
 // passage retrieval, it reads full bodies for this bounded acceptance check.
 func (v TextIndexVerifier) Verify(ctx context.Context, target BuildTarget) error {
+	return v.verify(ctx, target, false)
+}
+
+// Migration activation alone admits a full, byte-exact multiline s0 section.
+// Normal build callers retain the original single-line compatibility limit.
+func (v TextIndexVerifier) verify(ctx context.Context, target BuildTarget, wholeSectionLines bool) error {
 	if ctx == nil || target.Generation == 0 || strings.TrimSpace(target.Workspace) == "" || len(v.Expected) == 0 || len(v.Expected) > 32 {
 		return errors.New("invalid text verification scope")
 	}
@@ -86,15 +92,15 @@ func (v TextIndexVerifier) Verify(ctx context.Context, target BuildTarget) error
 			Hits []struct {
 				Index  string `json:"_index"`
 				Source struct {
-					Path string `json:"ax_path"`
-					Body *string `json:"body"`
-					Paths []string `json:"ax_paths"`
-					File string `json:"ax_file"`
-					Run string `json:"ax_run"`
-					Format string `json:"ax_format"`
-					Locator string `json:"ax_locator"`
-					StartLine int `json:"start_line"`
-					EndLine int `json:"end_line"`
+					Path      string   `json:"ax_path"`
+					Body      *string  `json:"body"`
+					Paths     []string `json:"ax_paths"`
+					File      string   `json:"ax_file"`
+					Run       string   `json:"ax_run"`
+					Format    string   `json:"ax_format"`
+					Locator   string   `json:"ax_locator"`
+					StartLine int      `json:"start_line"`
+					EndLine   int      `json:"end_line"`
 				} `json:"_source"`
 			} `json:"hits"`
 		} `json:"hits"`
@@ -126,7 +132,7 @@ func (v TextIndexVerifier) Verify(ctx context.Context, target BuildTarget) error
 	// Require a bijection with approved paths, identical file/run identity,
 	// and the exact original bytes. In particular, trimmed newlines fail.
 	type pair struct {
-		file, run string
+		file, run       string
 		header, section bool
 	}
 	pairs := make(map[string]pair, len(expected))
@@ -154,9 +160,18 @@ func (v TextIndexVerifier) Verify(ctx context.Context, target BuildTarget) error
 			}
 			p.header = true
 		case "s0":
-			if p.section || src.StartLine != 1 || src.EndLine != 1 || src.Body == nil ||
+			if p.section || src.StartLine != 1 || src.Body == nil ||
 				sha256.Sum256([]byte(*src.Body)) != want {
 				return errors.New("section content mismatch")
+			}
+			endLine := 1
+			if wholeSectionLines {
+				// Compute the range only from the body that already matched
+				// independently approved bytes; never trust engine line claims.
+				endLine += strings.Count(*src.Body, "\n")
+			}
+			if src.EndLine != endLine {
+				return errors.New("section line range mismatch")
 			}
 			p.section = true
 		default:
