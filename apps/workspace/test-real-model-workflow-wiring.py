@@ -126,7 +126,7 @@ def check_windows_installer_lane(lines, evidence_branch):
     lane = job_block(lines, "windows-installer-native")
     condition = ("    if: github.event_name == 'workflow_dispatch' && "
                  f"github.ref == 'refs/heads/{evidence_branch}'")
-    if [line for line in lane if line.lstrip().startswith("if:")] != [condition]:
+    if [line for line in lane if line.lstrip().startswith("if:")] != [condition, "        if: always()"]:
         fail("native Windows diagnostics must be restricted to exact manual evidence ref")
     if any(line.lstrip().startswith(("continue-on-error:", "strategy:")) for line in lane):
         fail("native Windows diagnostics must not suppress failures or vary the runner")
@@ -171,9 +171,48 @@ def check_windows_installer_lane(lines, evidence_branch):
         if lane.count(line) != 1 or line not in lane[cursor:]:
             fail(f"native Windows diagnostics missing or out of order: {line}")
         cursor = lane.index(line) + 1
+    artifact_tail = [
+        "      - name: Stage unsigned Windows diagnostic artifact",
+        "        run: |",
+        "          set -euo pipefail",
+        "          setup=apps/workspace/cmd/mygo/dist/windows-amd64/mygo-workspace-setup-0.1.0-amd64.exe",
+        "          candidate=\"$RUNNER_TEMP/mygo-windows-installer-candidate\"",
+        "          test -s \"$setup\"",
+        "          test -s \"$RUNNER_TEMP/windows-installer-tests.jsonl\"",
+        "          mkdir \"$candidate\"",
+        "          cp \"$setup\" \"$candidate/\"",
+        "          cp \"$RUNNER_TEMP/windows-installer-tests.jsonl\" \"$candidate/\"",
+        "          {",
+        "            printf 'commit=%s\\n' \"$(git rev-parse HEAD)\"",
+        "            printf 'tree=%s\\n' \"$(git rev-parse 'HEAD^{tree}')\"",
+        "            printf 'run_id=%s\\nrun_attempt=%s\\n' \"$GITHUB_RUN_ID\" \"$GITHUB_RUN_ATTEMPT\"",
+        "            printf 'toolchain=%s\\n' \"$(go version)\"",
+        "            printf 'scope=unsigned diagnostic; generic installer fixtures only; Workspace native launch unverified\\n'",
+        "          } > \"$candidate/SOURCE-PROVENANCE.txt\"",
+        "          (",
+        "            cd \"$candidate\"",
+        "            sha256sum mygo-workspace-setup-0.1.0-amd64.exe windows-installer-tests.jsonl SOURCE-PROVENANCE.txt > SHA256SUMS",
+        "            sha256sum -c SHA256SUMS",
+        "          )",
+        "      - name: Upload unsigned Windows diagnostic candidate (not a release)",
+        "        uses: actions/upload-artifact@v4",
+        "        with:",
+        "          name: mygo-windows-installer-diagnostic-${{ github.sha }}-${{ github.run_attempt }}",
+        "          path: ${{ runner.temp }}/mygo-windows-installer-candidate/",
+        "          if-no-files-found: error",
+        "          retention-days: 7",
+        "      - name: Retain native installer fixture log",
+        "        if: always()",
+        "        uses: actions/upload-artifact@v4",
+        "        with:",
+        "          name: mygo-windows-installer-log-${{ github.sha }}-${{ github.run_attempt }}",
+        "          path: ${{ runner.temp }}/windows-installer-tests.jsonl",
+        "          if-no-files-found: warn",
+        "          retention-days: 7",
+    ]
     start = lane.index(required[19]) if required[19] in lane else -1
-    if start < cursor or lane[start:] != required[19:]:
-        fail("native installer fixtures and Workspace NSIS build must execute exactly as required")
+    if start < cursor or lane[start:] != required[19:] + artifact_tail:
+        fail("native installer fixtures, Workspace NSIS build and diagnostic artifact retention must execute exactly as required")
 
 def main() -> None:
     if not WORKFLOW.is_file():
