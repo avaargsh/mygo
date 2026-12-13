@@ -21,14 +21,19 @@ jobs:
       GOTOOLCHAIN: local
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
       - name: Verify exact stacked candidate
         env:
           EXPECTED_PARENT: 2a455dad4da38062c18b86fb0529a39742e2745f
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD^)" = "$EXPECTED_PARENT"
-          git diff --quiet HEAD^ HEAD -- ':(exclude).github/workflows/xerj-migration-integration.yml'
-          printf 'candidate_parent=%s\nworkflow_commit=%s\ntree=%s\n' "$EXPECTED_PARENT" "$(git rev-parse HEAD)" "$(git rev-parse 'HEAD^{tree}')"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git merge-base --is-ancestor "$EXPECTED_PARENT" HEAD
+          test "$(git diff --name-only "$EXPECTED_PARENT" HEAD)" = '.github/workflows/xerj-migration-integration.yml'
+          printf 'candidate_base=%s\nworkflow_commit=%s\ntree=%s\n' "$EXPECTED_PARENT" "$(git rev-parse HEAD)" "$(git rev-parse 'HEAD^{tree}')"
       - uses: actions/setup-go@v6
         with:
           go-version: '1.27.4'
@@ -50,12 +55,14 @@ jobs:
         run: go vet ./plugins/xerj
       - name: Record exact evidence provenance
         if: always()
+        env:
+          EXPECTED_PARENT: 2a455dad4da38062c18b86fb0529a39742e2745f
         run: |
           set -eu
           mkdir -p "$RUNNER_TEMP/xerj-migration-evidence"
           {
             printf 'commit=%s\n' "$(git rev-parse HEAD)"
-            printf 'parent=%s\n' "$(git rev-parse HEAD^)"
+            printf 'candidate_base=%s\nparent=%s\n' "$EXPECTED_PARENT" "$(git rev-parse HEAD^)"
             printf 'tree=%s\n' "$(git rev-parse 'HEAD^{tree}')"
             printf 'run_id=%s\nrun_attempt=%s\nevent=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_EVENT_NAME"
             printf 'go=%s\n' "$(go version 2>/dev/null || echo unavailable)"
