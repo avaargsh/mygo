@@ -52,6 +52,31 @@ be explicitly selected and match its pinned binary digest:
 The installed/native acceptance baseline stays pinned to rc.103 pending
 separate native qualification.
 
+## Current preview readiness
+
+The release target is Linux x64 first; the framework's platform support
+does not imply that Workspace has passed equivalent desktop acceptance on
+macOS or Windows. The historical evidence below applies only to the tested
+slices and toolchains, not automatically to the current commit.
+
+Before publishing a preview, record the exact candidate SHA, Go version,
+platform, workflow run URL, and outcome of each gate:
+
+| Gate | Required evidence |
+| --- | --- |
+| Workspace Gate | Successful build, package tests, race, vet and native E2E for the candidate; record skipped steps separately. |
+| Search | Pinned installed XERJ smoke on the relevant main-branch candidate; verify an explicit excerpt attachment. |
+| Workspace switching | Create two workspaces; verify independent notes/layouts, retained live sessions, last selection on restart and cancellation of close with hidden unsaved changes. |
+| Chat | Verify explicit save/load of a local plaintext archive, excluded API keys/drafts, explicit connection confirmation on load and no automatic send on restore. |
+| Desktop smoke | Real graphical host: WebView focus/mount, terminal start/exit/release, Files grant/revoke, split and theme restore. |
+| Distribution | Install and launch the exact DEB and per-user tar.gz in separate clean environments; verify checksums, notices and uninstall behavior. |
+
+Use the existing [Workspace Gate workflow](../../.github/workflows/workspace-gate.yml)
+for automated evidence and the manual first-session checks below for real
+desktop/distribution evidence. A missing result is **not verified**, not a
+pass. Keep release artifacts unpublished until the required evidence exists.
+Do not treat isolated Go 1.23.2 slice tests as Go 1.27.4 release verification.
+
 ## Linux x64 preview: first session
 
 These instructions describe the intended Preview first-use flow, not proof
@@ -685,7 +710,8 @@ Credentials are not persisted by Chat; clearing a Go string is not a
 guarantee of secure memory erasure. Chat history is not automatically saved
 in the workspace snapshot. Explicit **Save chat archive**, followed by
 **Confirm archive save**, writes a local plaintext archive and replaces the
-previous archive for that session. Do not include secrets in chat content.
+previous archive for that session. Unsent drafts are not archived. Do not
+include secrets in chat content.
 Use **Load chat archive** only in an idle, empty conversation without a
 draft, credential or attached excerpt. Review the endpoint and model, then
 choose **Confirm restored model** before sending. Loading does not send a
@@ -1388,7 +1414,8 @@ Credentials are not persisted by Chat; clearing a Go string is not a
 guarantee of secure memory erasure. Chat history is not automatically saved
 in the workspace snapshot. Explicit **Save chat archive**, followed by
 **Confirm archive save**, writes a local plaintext archive and replaces the
-previous archive for that session. Do not include secrets in chat content.
+previous archive for that session. Unsent drafts are not archived. Do not
+include secrets in chat content.
 Use **Load chat archive** only in an idle, empty conversation without a
 draft, credential or attached excerpt. Review the endpoint and model, then
 choose **Confirm restored model** before sending. Loading does not send a
@@ -1987,7 +2014,8 @@ Credentials are not persisted by Chat; clearing a Go string is not a
 guarantee of secure memory erasure. Chat history is not automatically saved
 in the workspace snapshot. Explicit **Save chat archive**, followed by
 **Confirm archive save**, writes a local plaintext archive and replaces the
-previous archive for that session. Do not include secrets in chat content.
+previous archive for that session. Unsent drafts are not archived. Do not
+include secrets in chat content.
 Use **Load chat archive** only in an idle, empty conversation without a
 draft, credential or attached excerpt. Review the endpoint and model, then
 choose **Confirm restored model** before sending. Loading does not send a
