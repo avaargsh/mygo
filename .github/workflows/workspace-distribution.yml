@@ -4,9 +4,10 @@ on:
   push:
     branches: [main, test/workspace-linux-notices, test/workspace-cloud-acceptance, test/workspace-installed-search, fix/workspace-model-endpoint-port, ci/mygo-real-model-diagnostics-20261204]
   pull_request:
-    branches: [main, fix/workspace-model-endpoint-port, ci/mygo-real-model-diagnostics-20261204]
+    branches: [main, fix/workspace-model-endpoint-port, ci/mygo-real-model-diagnostics-20261204, feat/workspace-provider-inference-check-stacked-20261204]
     paths:
       - '.github/workflows/workspace-distribution.yml'
+      - '.github/workflows/workspace-gate.yml'
       - 'cmd/mygo/installscript*.go'
       - 'apps/workspace/cmd/mygo/**'
       - 'apps/workspace/core/**'
@@ -318,7 +319,7 @@ jobs:
             apps/workspace/cmd/mygo/dist/linux-amd64/GO-BUILD-INFO.txt
           if-no-files-found: error
       - name: Record verified Preview candidate provenance
-        if: ${{ success() && ((github.event_name == 'pull_request' && (github.head_ref == 'test/workspace-installed-search' || github.head_ref == 'fix/workspace-model-endpoint-port' || (github.head_ref == 'ci/mygo-real-model-diagnostics-20261204' && github.base_ref == 'main') || (github.head_ref == 'feat/workspace-provider-inference-check-stacked-20261204' && github.base_ref == 'ci/mygo-real-model-diagnostics-20261204')) && github.event.pull_request.head.repo.full_name == github.repository) || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/test/workspace-installed-search' || github.ref == 'refs/heads/fix/workspace-model-endpoint-port'))) }}
+        if: ${{ success() && ((github.event_name == 'pull_request' && (github.head_ref == 'test/workspace-installed-search' || github.head_ref == 'fix/workspace-model-endpoint-port' || (github.head_ref == 'ci/mygo-real-model-diagnostics-20261204' && github.base_ref == 'main') || (github.head_ref == 'feat/workspace-provider-inference-check-stacked-20261204' && github.base_ref == 'ci/mygo-real-model-diagnostics-20261204') || (github.head_ref == 'test/xerj-retrieval-quality-20261205' && github.base_ref == 'feat/workspace-provider-inference-check-stacked-20261204')) && github.event.pull_request.head.repo.full_name == github.repository) || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/test/workspace-installed-search' || github.ref == 'refs/heads/fix/workspace-model-endpoint-port'))) }}
         working-directory: apps/workspace/cmd/mygo/dist/linux-amd64
         run: |
           set -euo pipefail
@@ -334,7 +335,7 @@ jobs:
           sha256sum PREVIEW-PROVENANCE.txt >> SHA256SUMS
           sha256sum -c SHA256SUMS
       - name: Upload Preview candidate for manual acceptance (not a release)
-        if: ${{ success() && ((github.event_name == 'pull_request' && (github.head_ref == 'test/workspace-installed-search' || github.head_ref == 'fix/workspace-model-endpoint-port' || (github.head_ref == 'ci/mygo-real-model-diagnostics-20261204' && github.base_ref == 'main') || (github.head_ref == 'feat/workspace-provider-inference-check-stacked-20261204' && github.base_ref == 'ci/mygo-real-model-diagnostics-20261204')) && github.event.pull_request.head.repo.full_name == github.repository) || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/test/workspace-installed-search' || github.ref == 'refs/heads/fix/workspace-model-endpoint-port'))) }}
+        if: ${{ success() && ((github.event_name == 'pull_request' && (github.head_ref == 'test/workspace-installed-search' || github.head_ref == 'fix/workspace-model-endpoint-port' || (github.head_ref == 'ci/mygo-real-model-diagnostics-20261204' && github.base_ref == 'main') || (github.head_ref == 'feat/workspace-provider-inference-check-stacked-20261204' && github.base_ref == 'ci/mygo-real-model-diagnostics-20261204') || (github.head_ref == 'test/xerj-retrieval-quality-20261205' && github.base_ref == 'feat/workspace-provider-inference-check-stacked-20261204')) && github.event.pull_request.head.repo.full_name == github.repository) || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/test/workspace-installed-search' || github.ref == 'refs/heads/fix/workspace-model-endpoint-port'))) }}
         uses: actions/upload-artifact@v4
         with:
           name: mygo-workspace-preview-linux-amd64-${{ github.sha }}-${{ github.run_attempt }}
@@ -349,7 +350,7 @@ jobs:
           if-no-files-found: error
   real-model-linux-amd64:
     name: Real XERJ + llama.cpp + Qwen inference
-    if: (github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/fix/workspace-model-endpoint-port' || github.ref == 'refs/heads/ci/mygo-real-model-diagnostics-20261204')) || (github.event_name == 'push' && github.ref == 'refs/heads/ci/mygo-real-model-diagnostics-20261204') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feat/workspace-provider-inference-check-stacked-20261204' && github.base_ref == 'ci/mygo-real-model-diagnostics-20261204') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ci/mygo-real-model-diagnostics-20261204' && github.base_ref == 'main')
+    if: (github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/fix/workspace-model-endpoint-port' || github.ref == 'refs/heads/ci/mygo-real-model-diagnostics-20261204')) || (github.event_name == 'push' && github.ref == 'refs/heads/ci/mygo-real-model-diagnostics-20261204') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feat/workspace-provider-inference-check-stacked-20261204' && github.base_ref == 'ci/mygo-real-model-diagnostics-20261204') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'test/xerj-retrieval-quality-20261205' && github.base_ref == 'feat/workspace-provider-inference-check-stacked-20261204') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ci/mygo-real-model-diagnostics-20261204' && github.base_ref == 'main')
     needs: linux-amd64
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -490,6 +491,16 @@ jobs:
           evidence="$RUNNER_TEMP/mygo-real-model-evidence"
           bash apps/workspace/smoke-search-xerj-upgrade-linux.sh \
             "$work/xerj" "$work/xerj-rc105" 2>&1 | tee "$evidence/xerj-upgrade-smoke.log"
+      - name: Verify pinned XERJ retrieval quality and offline migration
+        id: xerj_quality
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/mygo-real-model"
+          evidence="$RUNNER_TEMP/mygo-real-model-evidence"
+          bash plugins/xerj/smoke-retrieval-quality-linux.sh \
+            "$work/xerj-1.0.0-rc.103-x86_64-unknown-linux-musl.tar.gz" \
+            "$work/xerj-1.0.0-rc.105-x86_64-unknown-linux-musl.tar.gz" \
+            2>&1 | tee "$evidence/xerj-quality-smoke.log"
       - name: Run real Search to Chat to archive inference
         id: real_model
         env:
@@ -544,6 +555,7 @@ jobs:
             printf 'fixture_step_outcome=%s\n' '${{ steps.fixtures.outcome }}'
             printf 'xerj_ranking_step_outcome=%s\n' '${{ steps.xerj_ranking.outcome }}'
             printf 'xerj_upgrade_step_outcome=%s\n' '${{ steps.xerj_upgrade.outcome }}'
+            printf 'xerj_quality_step_outcome=%s\n' '${{ steps.xerj_quality.outcome }}'
             printf 'rc105_real_model_step_outcome=%s\n' '${{ steps.rc105_real_model.outcome }}'
           } > "$evidence/run-provenance.txt"
       - uses: actions/upload-artifact@v4

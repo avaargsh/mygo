@@ -2,7 +2,7 @@ name: Workspace Gate
 
 on:
   pull_request:
-    branches: [main, feat/xerj-local-retrieval]
+    branches: [main, feat/xerj-local-retrieval, ci/mygo-real-model-diagnostics-20261204, feat/workspace-provider-inference-check-stacked-20261204]
   push:
     branches: [main, feat/workspace-m0-foundation, test/workspace-native-smoke, feat/xerj-local-retrieval, test/workspace-search-entry, fix/workspace-model-endpoint-port]
   workflow_dispatch:
