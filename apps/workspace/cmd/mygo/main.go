@@ -9,6 +9,7 @@ import (
 	"runtime"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/apps/workspace/adapters/model"
 	"github.com/egoist/mygo/apps/workspace/core"
 	"github.com/egoist/mygo/ui"
 )
@@ -30,8 +31,10 @@ type shell struct {
 	closePromptOpen bool
 	sessionEnding   bool
 	sidebar         shellPanel
+	chatHistory     chatHistory
 	chatRuns        []chatRunEntry
 	nextChatRunID   uint64
+	modelRequests   model.RequestBudget
 }
 
 func (s *shell) nextID(prefix string) string {
@@ -200,8 +203,7 @@ func (s *shell) renderContent(c *ui.Context, snapshot core.WorkspaceSnapshot, pa
 	}
 	switch session.ProviderID {
 	case "home":
-		ui.Text(c, "Your Personal AI Workspace").FontSize(24).Bold()
-		ui.Text(c, "Open Runtime info to inspect this running application.")
+		s.renderHome(c, paneID)
 	case "system":
 		if system, ok := session.Value.(*systemSession); ok && system != nil {
 			s.renderSystem(c, system)

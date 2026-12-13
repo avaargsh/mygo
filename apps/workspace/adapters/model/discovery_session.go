@@ -42,18 +42,25 @@ func (s *DiscoverySession) Models(endpoint string) []string {
 // Start explicitly requests a catalog without requiring a selected model.
 // The placeholder model is never sent to the GET endpoint. Credentials are
 // used only by this request and are not retained in the session state.
+// Local validation failures do not replace a previously discovered catalog.
 func (s *DiscoverySession) Start(ctx context.Context, endpoint, apiKey string) error {
 	if s.Active() {
 		return errors.New("model discovery is still active")
 	}
-	s.Cancel()
+	if ctx == nil {
+		return errors.New("missing model discovery context")
+	}
 	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := validateCredential(apiKey); err != nil {
 		return err
 	}
 	client, err := NewClient(endpoint, "catalog-discovery")
 	if err != nil {
 		return err
 	}
+	s.Cancel()
 	ctx, cancel := context.WithCancel(ctx)
 	job := &discoveryJob{cancel: cancel, done: make(chan discoveryOutcome, 1)}
 	s.pending, s.endpoint = job, endpoint

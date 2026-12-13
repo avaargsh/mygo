@@ -13,10 +13,9 @@ const maxChatRuns = 64
 
 // chatRunEntry belongs to the shell, independent of the view and its archive.
 type chatRunEntry struct {
-	id      uint64
-	chat    string
-	started time.Time
-	run     *model.ChatRun
+	id   uint64
+	chat string
+	run  *model.ChatRun
 }
 
 func (s *shell) recordChatRun(chatID string, run *model.ChatRun) {
@@ -36,7 +35,7 @@ func (s *shell) recordChatRun(chatID string, run *model.ChatRun) {
 	}
 	s.nextChatRunID++
 	s.chatRuns = append(s.chatRuns, chatRunEntry{
-		id: s.nextChatRunID, chat: name, started: time.Now(), run: run,
+		id: s.nextChatRunID, chat: name, run: run,
 	})
 }
 
@@ -52,12 +51,24 @@ func (s *shell) renderRunHistory(c *ui.Context) {
 		ui.Column(c).Gap(spaceControl).Children(func() {
 			for i := len(s.chatRuns) - 1; i >= 0; i-- {
 				entry := s.chatRuns[i]
-				state := entry.run.State()
+				evidence := entry.run.Snapshot()
+				state := evidence.State
 				active = active || state == model.ChatRunning || state == model.ChatStopping
 				ui.Row(c.Key(entry.id)).Gap(spaceControl).Wrap().Children(func() {
 					ui.Column(c).Gap(4).Grow(1).Children(func() {
 						ui.Text(c, fmt.Sprintf("Run %d · %s", entry.id, state)).Bold()
-						ui.Text(c, entry.chat+" · "+entry.started.Format("2006-01-02 15:04:05")).FontSize(fontSmall)
+						ui.Text(c, entry.chat+" · "+evidence.StartedAt.Local().Format("2006-01-02 15:04:05")).FontSize(fontSmall)
+						ui.Text(c, "Duration: "+evidence.Duration.Round(time.Millisecond).String()).FontSize(fontSmall)
+						if state == model.ChatFailed {
+							label := "Failure: " + string(evidence.Failure.Kind)
+							if evidence.Failure.HTTPStatus != 0 {
+								label += fmt.Sprintf(" (HTTP %d)", evidence.Failure.HTTPStatus)
+							}
+							ui.Text(c, label).FontSize(fontSmall)
+							if evidence.RecoveryHint != "" {
+								ui.Text(c, evidence.RecoveryHint).FontSize(fontSmall)
+							}
+						}
 					})
 					if state == model.ChatRunning {
 						ui.Button(c, fmt.Sprintf("Stop run %d", entry.id)).OnClick(func() { entry.run.Cancel() })

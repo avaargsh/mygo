@@ -12,6 +12,8 @@ on:
       - 'apps/workspace/core/**'
       - 'apps/workspace/adapters/model/**'
       - 'apps/workspace/smoke-search-model-linux.sh'
+      - 'apps/workspace/smoke-search-xerj-ranking-linux.sh'
+      - 'apps/workspace/smoke-search-xerj-upgrade-linux.sh'
       - 'apps/workspace/preserve-smoke-service-logs.sh'
       - 'apps/workspace/test-preserve-smoke-service-logs.sh'
       - 'apps/workspace/verify-real-model-candidate.sh'
@@ -22,6 +24,7 @@ on:
       - 'plugins/terminal/**'
       - 'apps/workspace/probe-installed-search-linux.py'
       - 'apps/workspace/test-installed-payload-linux.py'
+      - 'apps/workspace/test-installed-model-fixture.py'
       - 'apps/workspace/check-required-go-tests.py'
       - 'apps/workspace/smoke-install-linux.sh'
       - 'apps/workspace/smoke-search-xerj-linux.sh'
@@ -68,6 +71,8 @@ jobs:
         run: bash apps/workspace/test-preserve-smoke-service-logs.sh
       - name: Test real-model workflow wiring
         run: python3 apps/workspace/test-real-model-workflow-wiring.py
+      - name: Test installed model HTTP fixture
+        run: python3 -B apps/workspace/test-installed-model-fixture.py
       - uses: actions/setup-go@v6
         with:
           go-version: '1.27.4'
@@ -150,6 +155,16 @@ jobs:
             github.com/egoist/mygo/apps/workspace/cmd/mygo::TestFilesPageBoundaries \
             github.com/egoist/mygo/apps/workspace/cmd/mygo::TestFilesPageAfterListing \
             github.com/egoist/mygo/apps/workspace/cmd/mygo::TestFilesAsyncPaginationUI \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestFilesSplitPaneNavigationPreviewAndRevoke \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestFilesSplitPaneNavigationPreviewAndRevoke/Split_right \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestFilesSplitPaneNavigationPreviewAndRevoke/Split_down \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceCloseProtectsChatOnly \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceCloseProtectsChatOnly/draft \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceCloseProtectsChatOnly/excerpt \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceCloseProtectsChatOnly/conversation \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceCloseProtectsChatOnly/active \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceCloseChatArchiveTracksExplicitSaveAndLoad \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceCloseMixedAndHiddenChat \
             github.com/egoist/mygo/apps/workspace/cmd/mygo::TestFilesPaginationCanceledNavigationAndRevoke \
             github.com/egoist/mygo/apps/workspace/core::TestWorkspacePrivateFilesRejectLinks \
             github.com/egoist/mygo/apps/workspace/core::TestWorkspacePrivateFilesRejectLinks/state.json/existing \
@@ -170,13 +185,53 @@ jobs:
             github.com/egoist/mygo/apps/workspace/cmd/mygo::TestSearchHTTPDrainAndRestart \
             github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceSearchErrorAndRecovery \
             github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceSearchOutlivesLastTabAtDefaultSize \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestSearchSplitPaneQueryAndResults \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestSearchSplitPaneQueryAndResults/Split_right \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestSearchSplitPaneQueryAndResults/Split_down \
             github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceSessionManagerCanCancelHiddenSearch \
             github.com/egoist/mygo/apps/workspace/adapters/model::TestChatArchiveRejectsLinkedWorkspaceFile \
             github.com/egoist/mygo/apps/workspace/adapters/model::TestChatArchiveRejectsLinkedWorkspaceFile/load \
             github.com/egoist/mygo/apps/workspace/adapters/model::TestChatArchiveRejectsLinkedWorkspaceFile/restore \
             github.com/egoist/mygo/apps/workspace/adapters/model::TestChatArchiveRejectsLinkedWorkspaceFile/save \
             github.com/egoist/mygo/apps/workspace/adapters/model::TestChatArchiveRejectsNamedPipe \
-            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceChatArchiveRejectsLinkedArchive
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceChatReleaseMakesCapacityAndKeepsArchive \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceChatReleaseBlocksUnsavedAndMissingArchive \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceChatReleaseChecksAllTabReferencesAndStaleIdentity \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceChatReleaseWaitsForWorkers \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceChatReleaseWaitsForWorkers/generation \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceChatReleaseWaitsForWorkers/probe \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceChatReleaseWaitsForWorkers/discovery \
+            github.com/egoist/mygo/apps/workspace/core::TestContentReleaseInstanceRequiresExactIdentityAndPreservesProvider \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceChatHistoryRecoversClosedArchiveAfterRestart \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceChatHistoryListsOnlySafeNamesAndHandlesStaleFiles \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceChatHistoryPagesWithoutAllocatingSessions \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceChatHistoryLiveLimitAndDirectoryReplacement \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestChatHistoryDirectoryLimit \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceChatArchiveRejectsLinkedArchive \
+            github.com/egoist/mygo/apps/workspace/adapters/model::TestProviderFailureTransportPaths/stream_oversized_line \
+            github.com/egoist/mygo/apps/workspace/adapters/model::TestProviderFailureTransportPaths/stream_oversized_event \
+            github.com/egoist/mygo/apps/workspace/adapters/model::TestProviderFailureTransportPaths/stream_wire_limit \
+            github.com/egoist/mygo/apps/workspace/adapters/model::TestProviderFailureTransportPaths/stream_truncated_transport \
+            github.com/egoist/mygo/apps/workspace/adapters/model::TestConnectionTestSessionCancellationDiscardsLateResult \
+            github.com/egoist/mygo/apps/workspace/adapters/model::TestConnectionTestSessionInvalidatesResultWhenBindingChanges \
+            github.com/egoist/mygo/apps/workspace/adapters/model::TestInvalidCredentialRejectedBeforeAdmission \
+            github.com/egoist/mygo/apps/workspace/adapters/model::TestInvalidCredentialRejectedBeforeAdmission/space \
+            github.com/egoist/mygo/apps/workspace/adapters/model::TestInvalidCredentialRejectedBeforeAdmission/newline \
+            github.com/egoist/mygo/apps/workspace/adapters/model::TestInvalidCredentialRejectedBeforeAdmission/nonASCII \
+            github.com/egoist/mygo/apps/workspace/adapters/model::TestInvalidCredentialRejectedBeforeAdmission/oversized \
+            github.com/egoist/mygo/apps/workspace/adapters/model::TestRequestBudgetRejectsNilChatContext \
+            github.com/egoist/mygo/apps/workspace/adapters/model::TestRequestBudgetSharedAcrossChatAndProbe \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceHomeFirstChatAndRestore \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceHomeActionsRespectPaneAndExistingChat \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceHomeLocalActionsRemainExplicit \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestProviderPickerAtDefaultWindow \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceChatUsesOnlySelectedSearchExcerpt \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestChatSplitPaneControlsAndTranscript \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestChatSplitPaneControlsAndTranscript/Split_right \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestChatSplitPaneControlsAndTranscript/Split_down \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestChatRetryDraftRequiresExplicitSend \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestWorkspaceRequestBudgetPreservesDeniedInputs \
+            github.com/egoist/mygo/apps/workspace/cmd/mygo::TestRunHistoryShowsSanitizedFailureAfterClear
       - name: Verify distribution files
         working-directory: apps/workspace/cmd/mygo/dist/linux-amd64
         run: |
@@ -263,7 +318,7 @@ jobs:
             apps/workspace/cmd/mygo/dist/linux-amd64/GO-BUILD-INFO.txt
           if-no-files-found: error
       - name: Record verified Preview candidate provenance
-        if: ${{ success() && ((github.event_name == 'pull_request' && (github.head_ref == 'test/workspace-installed-search' || github.head_ref == 'fix/workspace-model-endpoint-port' || (github.head_ref == 'ci/mygo-real-model-diagnostics-20261204' && github.base_ref == 'main')) && github.event.pull_request.head.repo.full_name == github.repository) || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/test/workspace-installed-search' || github.ref == 'refs/heads/fix/workspace-model-endpoint-port'))) }}
+        if: ${{ success() && ((github.event_name == 'pull_request' && (github.head_ref == 'test/workspace-installed-search' || github.head_ref == 'fix/workspace-model-endpoint-port' || (github.head_ref == 'ci/mygo-real-model-diagnostics-20261204' && github.base_ref == 'main') || (github.head_ref == 'feat/workspace-provider-inference-check-stacked-20261204' && github.base_ref == 'ci/mygo-real-model-diagnostics-20261204')) && github.event.pull_request.head.repo.full_name == github.repository) || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/test/workspace-installed-search' || github.ref == 'refs/heads/fix/workspace-model-endpoint-port'))) }}
         working-directory: apps/workspace/cmd/mygo/dist/linux-amd64
         run: |
           set -euo pipefail
@@ -279,7 +334,7 @@ jobs:
           sha256sum PREVIEW-PROVENANCE.txt >> SHA256SUMS
           sha256sum -c SHA256SUMS
       - name: Upload Preview candidate for manual acceptance (not a release)
-        if: ${{ success() && ((github.event_name == 'pull_request' && (github.head_ref == 'test/workspace-installed-search' || github.head_ref == 'fix/workspace-model-endpoint-port' || (github.head_ref == 'ci/mygo-real-model-diagnostics-20261204' && github.base_ref == 'main')) && github.event.pull_request.head.repo.full_name == github.repository) || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/test/workspace-installed-search' || github.ref == 'refs/heads/fix/workspace-model-endpoint-port'))) }}
+        if: ${{ success() && ((github.event_name == 'pull_request' && (github.head_ref == 'test/workspace-installed-search' || github.head_ref == 'fix/workspace-model-endpoint-port' || (github.head_ref == 'ci/mygo-real-model-diagnostics-20261204' && github.base_ref == 'main') || (github.head_ref == 'feat/workspace-provider-inference-check-stacked-20261204' && github.base_ref == 'ci/mygo-real-model-diagnostics-20261204')) && github.event.pull_request.head.repo.full_name == github.repository) || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/test/workspace-installed-search' || github.ref == 'refs/heads/fix/workspace-model-endpoint-port'))) }}
         uses: actions/upload-artifact@v4
         with:
           name: mygo-workspace-preview-linux-amd64-${{ github.sha }}-${{ github.run_attempt }}
@@ -293,8 +348,8 @@ jobs:
             apps/workspace/cmd/mygo/dist/linux-amd64/PREVIEW-PROVENANCE.txt
           if-no-files-found: error
   real-model-linux-amd64:
-    name: Real XERJ + llama.cpp + Qwen inference (manual)
-    if: (github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/fix/workspace-model-endpoint-port' || github.ref == 'refs/heads/ci/mygo-real-model-diagnostics-20261204')) || (github.event_name == 'push' && github.ref == 'refs/heads/ci/mygo-real-model-diagnostics-20261204') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ci/mygo-real-model-diagnostics-20261204' && github.base_ref == 'main')
+    name: Real XERJ + llama.cpp + Qwen inference
+    if: (github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/fix/workspace-model-endpoint-port' || github.ref == 'refs/heads/ci/mygo-real-model-diagnostics-20261204')) || (github.event_name == 'push' && github.ref == 'refs/heads/ci/mygo-real-model-diagnostics-20261204') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feat/workspace-provider-inference-check-stacked-20261204' && github.base_ref == 'ci/mygo-real-model-diagnostics-20261204') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ci/mygo-real-model-diagnostics-20261204' && github.base_ref == 'main')
     needs: linux-amd64
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -315,9 +370,9 @@ jobs:
           EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
           EXPECTED_HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
         run: |
-          set -eu
-          bash apps/workspace/verify-real-model-candidate.sh
+          set -euo pipefail
           mkdir -p "$RUNNER_TEMP/mygo-real-model-evidence"
+          bash apps/workspace/verify-real-model-candidate.sh | tee "$RUNNER_TEMP/mygo-real-model-evidence/candidate-source.txt"
       - uses: actions/setup-go@v6
         with:
           go-version: '1.27.4'
@@ -359,6 +414,22 @@ jobs:
           printf '%s  %s\n' \
             925eb8ea41c37e26a69b60e862c1cb20476de730015a1defef0795e2da9b80e2 \
             "$work/xerj" | sha256sum -c -
+          # Side-by-side candidate only: baseline installed/model fixture stays rc.103.
+          xerj_candidate=xerj-1.0.0-rc.105-x86_64-unknown-linux-musl.tar.gz
+          curl -fL --retry 5 --retry-all-errors --retry-delay 3 \
+            --connect-timeout 30 --max-time 600 \
+            "https://github.com/xerj-org/xerj/releases/download/v1.0.0-rc.105/$xerj_candidate" \
+            -o "$work/$xerj_candidate"
+          printf '%s  %s\n' \
+            52917124e506d9d25eaa0d8386c094f18a599fdd29a17b8c7c0bb2dd9ba21144 \
+            "$work/$xerj_candidate" | sha256sum -c -
+          mapfile -t candidate_entries < <(tar -tzf "$work/$xerj_candidate" | grep -Ex '(\./)?([^/]+/)?xerj' || true)
+          test "${#candidate_entries[@]}" -eq 1
+          tar -xOzf "$work/$xerj_candidate" "${candidate_entries[0]}" > "$work/xerj-rc105"
+          chmod 700 "$work/xerj-rc105"
+          printf '%s  %s\n' \
+            78175bbee92c44be38634b3ec86da6fcb4efb532cdf00d96a5f8fcdd3c9f0921 \
+            "$work/xerj-rc105" | sha256sum -c -
           curl -fL --retry 5 --retry-all-errors --retry-delay 3 \
             --connect-timeout 30 --max-time 600 \
             "https://github.com/ggml-org/llama.cpp/releases/download/b12909/$llama_archive" \
@@ -396,12 +467,29 @@ jobs:
           printf '%s  %s\n' \
             7671c0c304e6ce5a7fc577bcb12aba01e2c155cc2efd29b2213c95b18edaf6ed \
             "$work/$model" | sha256sum -c -
-          sha256sum "$work/xerj" "$llama" "$work/$model" > "$evidence/fixture-sha256.txt"
+          sha256sum "$work/xerj" "$work/xerj-rc105" "$llama" "$work/$model" > "$evidence/fixture-sha256.txt"
           {
             printf 'xerj_release_archive_sha256=%s\n' cfb2b680ef0f8528c873a5056d4e1e6842b0a53b30d3ee5282dc7cb6d9dbe78b
+            printf 'xerj_candidate_archive_sha256=%s\n' 52917124e506d9d25eaa0d8386c094f18a599fdd29a17b8c7c0bb2dd9ba21144
             printf 'llama_cpp_release_archive_sha256=%s\n' ccccd27421ff50287d7cccc4a6e333f519693cbe5077f2c6af333fc562b7457d
             printf 'qwen_repository_revision=%s\n' 9217f5db79a29953eb74d5343926648285ec7e67
           } > "$evidence/fixture-provenance.txt"
+      - name: Compare pinned XERJ ranking and Chinese search
+        id: xerj_ranking
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/mygo-real-model"
+          evidence="$RUNNER_TEMP/mygo-real-model-evidence"
+          bash apps/workspace/smoke-search-xerj-ranking-linux.sh \
+            "$work/xerj" "$work/xerj-rc105" 2>&1 | tee "$evidence/xerj-ranking-smoke.log"
+      - name: Exercise cold-copy XERJ upgrade and snapshot restore
+        id: xerj_upgrade
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/mygo-real-model"
+          evidence="$RUNNER_TEMP/mygo-real-model-evidence"
+          bash apps/workspace/smoke-search-xerj-upgrade-linux.sh \
+            "$work/xerj" "$work/xerj-rc105" 2>&1 | tee "$evidence/xerj-upgrade-smoke.log"
       - name: Run real Search to Chat to archive inference
         id: real_model
         env:
@@ -420,6 +508,23 @@ jobs:
           bash apps/workspace/smoke-search-model-linux.sh \
             "$work/xerj" "$llama" "$work/qwen2.5-0.5b-instruct-q4_0.gguf" \
             2>&1 | tee "$evidence/real-model-smoke.log"
+      - name: Run rc.105 real Search to Chat to archive inference
+        id: rc105_real_model
+        env:
+          MYGO_COMBINED_LOG_DIR: ${{ runner.temp }}/mygo-real-model-evidence/service-logs-rc105
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/mygo-real-model"
+          evidence="$RUNNER_TEMP/mygo-real-model-evidence"
+          mapfile -t llama_bins < <(find "$work/llama" -type f -name llama-server -print)
+          test "${#llama_bins[@]}" -eq 1
+          llama="${llama_bins[0]}"
+          llama_dir=$(dirname "$llama")
+          lib_dirs=$(find "$work/llama" -type f -name 'lib*.so*' -printf '%h\n' | sort -u | paste -sd: -)
+          export LD_LIBRARY_PATH="$llama_dir${lib_dirs:+:$lib_dirs}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          bash apps/workspace/smoke-search-model-linux.sh \
+            "$work/xerj-rc105" "$llama" "$work/qwen2.5-0.5b-instruct-q4_0.gguf" rc.105 \
+            2>&1 | tee "$evidence/real-model-rc105-smoke.log"
       - name: Record exact run provenance
         if: always()
         run: |
@@ -437,6 +542,9 @@ jobs:
             df -h "$RUNNER_TEMP" | tail -n 1 | sed 's/^/runner_temp_disk=/'
             printf 'real_model_step_outcome=%s\n' '${{ steps.real_model.outcome }}'
             printf 'fixture_step_outcome=%s\n' '${{ steps.fixtures.outcome }}'
+            printf 'xerj_ranking_step_outcome=%s\n' '${{ steps.xerj_ranking.outcome }}'
+            printf 'xerj_upgrade_step_outcome=%s\n' '${{ steps.xerj_upgrade.outcome }}'
+            printf 'rc105_real_model_step_outcome=%s\n' '${{ steps.rc105_real_model.outcome }}'
           } > "$evidence/run-provenance.txt"
       - uses: actions/upload-artifact@v4
         if: always()

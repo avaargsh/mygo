@@ -87,13 +87,16 @@ def enter(label, value):
 NOTE = "Workspace note acceptance marker"
 QUESTION = "What is the synthetic Workspace marker?"
 ANSWER = "The synthetic Workspace marker is blue."
+PROBE_PROMPT = "Reply with exactly OK."
+PRIVATE_PROVIDER_BODY = "private-native-model-fixture-body"
 MODEL = "workspace-fixture"
 PROFILE_ID = "native-model"
 PROFILE_NAME = "Native model fixture"
 
 
-def workspace_fixture(page_requested, model_requested, record_model):
+def workspace_fixture(page_requested, model_requested, record_model, *, fail_first_chat=False):
     """Shared loopback protocol fixture; independent of the native AT-SPI driver."""
+    chat_count, chat_lock = 0, Lock()
     class Fixture(BaseHTTPRequestHandler):
         def do_GET(self):
             if self.path == "/v1/models":
@@ -120,23 +123,45 @@ def workspace_fixture(page_requested, model_requested, record_model):
             page_requested.set()
 
         def do_POST(self):
+            nonlocal chat_count
             if self.path != "/v1/chat/completions":
                 self.send_error(404)
                 return
-            record_model("chat")
-            request = json.loads(
-                self.rfile.read(int(self.headers["Content-Length"]))
+            try:
+                length = int(self.headers["Content-Length"])
+                if not 0 < length <= 65536:
+                    raise ValueError("invalid fixture body length")
+                request = json.loads(self.rfile.read(length))
+            except (TypeError, ValueError):
+                request = {}
+            common = (
+                isinstance(request, dict)
+                and request.get("model") == MODEL
+                and request.get("stream") is True
+                and not self.headers.get("Authorization")
             )
-            if (
-                request.get("model") != MODEL
-                or request.get("stream") is not True
-                or request.get("messages") != [{"role": "user", "content": QUESTION}]
-                or self.headers.get("Authorization")
+            if common and request.get("messages") == [{"role": "user", "content": PROBE_PROMPT}] and (
+                type(request.get("max_tokens")) is int and request["max_tokens"] == 8
             ):
+                record_model("probe")
+                answer = "OK"
+                is_chat = False
+            elif common and request.get("messages") == [{"role": "user", "content": QUESTION}] and "max_tokens" not in request:
+                record_model("chat")
+                with chat_lock:
+                    chat_count += 1
+                    fail = fail_first_chat and chat_count == 1
+                if fail:
+                    self.send_error(429, PRIVATE_PROVIDER_BODY)
+                    return
+                answer = ANSWER
+                is_chat = True
+            else:
+                record_model("invalid")
                 self.send_error(400)
                 return
             events = [
-                {"choices": [{"index": 0, "delta": {"role": "assistant", "content": ANSWER}}]},
+                {"choices": [{"index": 0, "delta": {"role": "assistant", "content": answer}}]},
                 {"choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]},
             ]
             body = ("".join(f"data: {json.dumps(e)}\n\n" for e in events) + "data: [DONE]\n\n").encode()
@@ -145,7 +170,8 @@ def workspace_fixture(page_requested, model_requested, record_model):
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
-            model_requested.set()
+            if is_chat:
+                model_requested.set()
 
     return Fixture
 
@@ -267,7 +293,7 @@ def exercise_provider():
             if requests != expected:
                 raise RuntimeError(f"Unexpected model request sequence: {requests!r}, expected {expected!r}")
 
-    handler = workspace_fixture(Event(), model_requested, record)
+    handler = workspace_fixture(Event(), model_requested, record, fail_first_chat=True)
     with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
         worker = Thread(target=server.serve_forever, daemon=True)
         worker.start()
@@ -291,14 +317,52 @@ def exercise_provider():
             assert_applied_provider(endpoint)
             require_requests(["catalog"])
             print("PASS: installed Model discovered, saved and explicitly applied a provider without generating")
+            # A probe must be explicit and isolated, even with an unsent draft.
             enter("Message", QUESTION)
+            click("Test model inference")
+            find("Last model inference succeeded.")
+            require_requests(["catalog", "probe"])
+            assert_applied_provider(endpoint)
+            if find("Message").queryText().getText(0, -1) != QUESTION:
+                raise RuntimeError("Inference test overwrote the unsent Chat draft")
+            if find("Clear conversation").getState().contains(pyatspi.STATE_ENABLED):
+                raise RuntimeError("Inference test created a Chat turn")
+            print("PASS: installed Model verified isolated 8-token inference without changing Chat")
+
+            click("Send message")
+            find("Assistant · failed")
+            find("Chat failed after the last successful model test; test again if needed.")
+            find("Rate limited (HTTP 429). Wait or check your quota before retrying.")
+            require_requests(["catalog", "probe", "chat"])
+            click("Prepare retry draft")
+            if find("Message").queryText().getText(0, -1) != QUESTION:
+                raise RuntimeError("Retry did not restore the failed prompt")
+            require_requests(["catalog", "probe", "chat"])
             click("Send message")
             if not model_requested.wait(10):
                 raise RuntimeError("Installed Model did not reach its loopback streaming fixture")
             find(ANSWER, contains=True)
             find("Finish: stop")
-            require_requests(["catalog", "chat"])
-            print("PASS: installed Model rendered a streamed reply using the selected provider")
+            require_requests(["catalog", "probe", "chat", "chat"])
+            print("PASS: installed Model exposed the failure, invalidated readiness, and required explicit retry")
+
+            click("Run History")
+            find("Run 1 · failed")
+            find("Failure: rate_limit (HTTP 429)")
+            find("Run 2 · completed")
+            # Inspect only the current app: these fixture strings must not appear
+            # in its process-local diagnostics or leak a provider response body.
+            labels = {node.name or "" for node in walk(find("MyGo Workspace"))}
+            if not {"Run 1 · failed", "Run 2 · completed", "Failure: rate_limit (HTTP 429)"}.issubset(labels):
+                raise RuntimeError("Could not inspect Run History's app accessibility subtree")
+            for label in labels:
+                if any(private in label for private in (QUESTION, ANSWER, PRIVATE_PROVIDER_BODY, endpoint)):
+                    raise RuntimeError("Run History exposed private model data")
+            require_requests(["catalog", "probe", "chat", "chat"])
+            print("PASS: installed Run History retained sanitized failure and distinct retry outcomes")
+            click("Chat")
+            find("Model chat")
+            require_requests(["catalog", "probe", "chat", "chat"])
         finally:
             server.shutdown()
             worker.join(timeout=5)
@@ -315,11 +379,20 @@ def check_restored_provider():
     for node in walk(pyatspi.Registry.getDesktop(0)):
         if node.name in (QUESTION, ANSWER, "Assistant · completed"):
             raise RuntimeError("Restart unexpectedly restored the synthetic Chat transcript")
+    # Inspect runtime-only evidence before applying a profile, since explicit
+    # profile selection itself intentionally invalidates readiness.
+    for node in walk(find("MyGo Workspace")):
+        if (node.name or "").startswith(("Last model inference", "Last test:", "Chat failed after the last successful model test")):
+            raise RuntimeError("Restart restored stale model readiness evidence")
+    click("Run History")
+    find("No Chat runs in this session.")
+    click("Chat")
+    find("Model providers")
     click("Model providers")
     find(f"{PROFILE_NAME} ({PROFILE_ID}) · Default")
     click("Use profile")
     assert_applied_provider(endpoint)
-    print("PASS: installed Model registry survived restart; explicit selection required")
+    print("PASS: installed registry survived restart, readiness and run history did not; explicit selection required")
 
 
 def check_restored_workspace():

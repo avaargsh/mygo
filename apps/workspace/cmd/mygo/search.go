@@ -32,6 +32,17 @@ func (s *shell) renderSearch(c *ui.Context, snap core.WorkspaceSnapshot, paneID 
 		return
 	}
 	f.collect()
+	// Keep the editable form and results in the same bounded viewport.
+	// A short split pane can otherwise clip the query and Find button
+	// before the results-only scroll container has any available height.
+	ui.Scroll(c.Key("search-content")).Label("Search content").Grow(1).MinHeight(0).MinWidth(0).Children(func() {
+		ui.Column(c).Gap(spaceControl).MinWidth(0).Children(func() {
+			s.renderSearchContent(c, f)
+		})
+	})
+}
+
+func (s *shell) renderSearchContent(c *ui.Context, f *searchSession) {
 	ui.Text(c, "Search local documents").FontSize(fontTitle).Bold()
 	ui.Text(c, "Use an existing XERJ index on this computer. Only the search text is sent to the selected local node.")
 	if f.draining != nil {
@@ -72,14 +83,12 @@ func (s *shell) renderSearch(c *ui.Context, snap core.WorkspaceSnapshot, paneID 
 		return
 	}
 	ui.Text(c, fmt.Sprintf("%d passages · %s", len(r.hits), r.request.index)).FontSize(fontSmall)
-	ui.Scroll(c).Grow(1).Children(func() {
-		ui.Column(c).Gap(spaceControl).Children(func() {
-			for i, hit := range r.hits {
-				ui.Column(c.Key(strconv.Itoa(i))).Gap(4).Children(func() {
-					ui.Text(c, searchSource(hit)).Bold()
-					ui.Text(c, hit.Text)
-				})
-			}
-		})
+	ui.Column(c).Gap(spaceControl).Children(func() {
+		for i, hit := range r.hits {
+			ui.Column(c.Key(strconv.Itoa(i))).Gap(4).Children(func() {
+				ui.Text(c, searchSource(hit)).Bold()
+				ui.Text(c, hit.Text)
+			})
+		}
 	})
 }

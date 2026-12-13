@@ -31,8 +31,8 @@ func (c *Client) DiscoverModels(ctx context.Context, apiKey string) (ModelDiscov
 	if err := ctx.Err(); err != nil {
 		return ModelDiscovery{}, err
 	}
-	if strings.ContainsFunc(apiKey, func(r rune) bool { return r < 33 || r > 126 }) || len(apiKey) > 8192 {
-		return ModelDiscovery{}, errors.New("invalid model credential")
+	if err := validateCredential(apiKey); err != nil {
+		return ModelDiscovery{}, err
 	}
 	u, err := url.Parse(c.endpoint)
 	if err != nil || !strings.HasSuffix(u.EscapedPath(), "/chat/completions") {

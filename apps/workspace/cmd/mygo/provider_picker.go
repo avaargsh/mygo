@@ -70,11 +70,11 @@ func (p *providerPicker) renderDiscovery(c *ui.Context) {
 				p.status = "Endpoint changed; review it before discovery"
 				return
 			}
-			key := p.discoveryKey
-			p.discoveryKey, p.discoveryFilter, p.status = "", "", ""
-			if err := p.discovery.Start(context.Background(), p.draft.Endpoint, key); err != nil {
+			if err := p.discovery.Start(context.Background(), p.draft.Endpoint, p.discoveryKey); err != nil {
 				p.status = err.Error()
+				return
 			}
+			p.discoveryKey, p.discoveryFilter, p.status = "", "", ""
 		})
 		if p.discovery.Active() {
 			ui.Button(c, "Cancel discovery").OnClick(func() { p.resetDiscovery() })

@@ -4,12 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/egoist/mygo/internal/wait"
 )
 
 func pollConnectionTest(t *testing.T, session *ConnectionTestSession, endpoint, modelName string) ConnectionTestSnapshot {
@@ -38,10 +41,10 @@ func TestConnectionTestSessionRequiresExplicitInferenceAndDoesNotRetainCredentia
 			t.Errorf("unexpected authorization header: %q", got)
 		}
 		var body struct {
-			Model    string    `json:"model"`
-			Messages []Message `json:"messages"`
-			Stream   bool      `json:"stream"`
-		MaxTokens int      `json:"max_tokens"`
+			Model     string    `json:"model"`
+			Messages  []Message `json:"messages"`
+			Stream    bool      `json:"stream"`
+			MaxTokens int       `json:"max_tokens"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			t.Error(err)
@@ -108,22 +111,24 @@ func TestConnectionTestSessionCancellationDiscardsLateResult(t *testing.T) {
 	entered := make(chan struct{})
 	canceled := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Consume the request so net/http can observe a disconnected client.
+		if _, err := io.Copy(io.Discard, r.Body); err != nil {
+			t.Error(err)
+			return
+		}
 		close(entered)
 		<-r.Context().Done()
 		close(canceled)
 	}))
 	defer server.Close()
+	defer server.CloseClientConnections()
 
 	endpoint := server.URL + "/v1/chat/completions"
 	var session ConnectionTestSession
 	if err := session.Start(context.Background(), endpoint, "local-model", ""); err != nil {
 		t.Fatal(err)
 	}
-	select {
-	case <-entered:
-	case <-time.After(3 * time.Second):
-		t.Fatal("probe request did not reach the fixture")
-	}
+	wait.For(t, "probe request to reach the fixture", entered)
 	session.Cancel()
 	if got := session.Snapshot(); got.State != ConnectionTestCanceled {
 		t.Fatalf("cancel was not reflected immediately: %+v", got)
@@ -131,11 +136,7 @@ func TestConnectionTestSessionCancellationDiscardsLateResult(t *testing.T) {
 	if err := session.Start(context.Background(), endpoint, "local-model", ""); err == nil {
 		t.Fatal("new probe started before the canceled worker was drained")
 	}
-	select {
-	case <-canceled:
-	case <-time.After(3 * time.Second):
-		t.Fatal("HTTP request did not observe cancellation")
-	}
+	wait.For(t, "HTTP request to observe cancellation", canceled)
 	got := pollConnectionTest(t, &session, endpoint, "local-model")
 	if got.State != ConnectionTestCanceled || got.Message != "Connection test canceled." {
 		t.Fatalf("late worker result overwrote cancellation: %+v", got)
@@ -146,31 +147,29 @@ func TestConnectionTestSessionInvalidatesResultWhenBindingChanges(t *testing.T) 
 	entered := make(chan struct{})
 	canceled := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Consume the request so net/http can observe a disconnected client.
+		if _, err := io.Copy(io.Discard, r.Body); err != nil {
+			t.Error(err)
+			return
+		}
 		close(entered)
 		<-r.Context().Done()
 		close(canceled)
 	}))
 	defer server.Close()
+	defer server.CloseClientConnections()
 
 	endpoint := server.URL + "/v1/chat/completions"
 	var session ConnectionTestSession
 	if err := session.Start(context.Background(), endpoint, "local-model", ""); err != nil {
 		t.Fatal(err)
 	}
-	select {
-	case <-entered:
-	case <-time.After(3 * time.Second):
-		t.Fatal("probe request did not start")
-	}
+	wait.For(t, "probe request to start", entered)
 	session.Poll(endpoint, "different-model")
 	if got := session.Snapshot(); got.State != ConnectionTestIdle || got.Endpoint != "" {
 		t.Fatalf("stale binding was not invalidated: %+v", got)
 	}
-	select {
-	case <-canceled:
-	case <-time.After(3 * time.Second):
-		t.Fatal("binding change did not cancel the stale request")
-	}
+	wait.For(t, "binding change to cancel the stale request", canceled)
 	got := pollConnectionTest(t, &session, endpoint, "different-model")
 	if got.State != ConnectionTestIdle || got.Endpoint != "" {
 		t.Fatalf("stale result was published for a different model: %+v", got)

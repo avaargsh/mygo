@@ -34,6 +34,7 @@ type ConnectionTestSnapshot struct {
 	Message   string
 	CheckedAt time.Time
 	Duration  time.Duration
+	Failure   ProviderFailure
 }
 
 // ConnectionTestSession is owned by one UI thread. Poll never blocks. A
@@ -49,6 +50,7 @@ type ConnectionTestSession struct {
 	message   string
 	checkedAt time.Time
 	duration  time.Duration
+	failure   ProviderFailure
 }
 
 type connectionTestJob struct {
@@ -79,13 +81,19 @@ func (s *ConnectionTestSession) snapshotAt(now time.Time) ConnectionTestSnapshot
 	}
 	return ConnectionTestSnapshot{
 		State: state, Endpoint: s.endpoint, Model: s.model, Message: message,
-		CheckedAt: s.checkedAt, Duration: s.duration,
+		CheckedAt: s.checkedAt, Duration: s.duration, Failure: s.failure,
 	}
 }
 
 // Start performs exactly one bounded streaming inference request using the same transport as Chat. It does not
 // modify chat history, persist the credential, retry, or follow redirects.
 func (s *ConnectionTestSession) Start(parent context.Context, endpoint, modelName, apiKey string) error {
+	return s.StartWithBudget(nil, parent, endpoint, modelName, apiKey)
+}
+
+// StartWithBudget shares workspace admission with chat generations. Rejection
+// leaves the previous probe evidence unchanged and dispatches no request.
+func (s *ConnectionTestSession) StartWithBudget(budget *RequestBudget, parent context.Context, endpoint, modelName, apiKey string) error {
 	if s.Active() {
 		return errors.New("model inference test is still active")
 	}
@@ -95,8 +103,16 @@ func (s *ConnectionTestSession) Start(parent context.Context, endpoint, modelNam
 	if err := parent.Err(); err != nil {
 		return err
 	}
+	if err := validateCredential(apiKey); err != nil {
+		return err
+	}
 	client, err := NewClient(endpoint, modelName)
 	if err != nil {
+		return err
+	}
+	release, err := budget.acquire()
+	if err != nil {
+		client.Close()
 		return err
 	}
 	ctx, cancel := context.WithCancel(parent)
@@ -106,6 +122,7 @@ func (s *ConnectionTestSession) Start(parent context.Context, endpoint, modelNam
 	s.endpoint, s.model = endpoint, modelName
 	s.state, s.message = ConnectionTestRunning, "Testing model inference..."
 	s.checkedAt, s.duration = time.Time{}, 0
+	s.failure = ProviderFailure{}
 	startedAt := time.Now()
 	go func() {
 		defer client.Close()
@@ -113,11 +130,12 @@ func (s *ConnectionTestSession) Start(parent context.Context, endpoint, modelNam
 		client.Close()
 		cancel()
 		if requestErr == nil && !connectionTestHasUsableReply(completion.Text) {
-			requestErr = errors.New("model returned an empty inference response")
+			requestErr = providerFailureError{FailureProtocol, "model returned an empty inference response"}
 		}
 		// Only the error outcome is retained. Generated text is not displayed,
 		// archived, or added to the user's conversation.
 		checkedAt := time.Now()
+		release()
 		job.done <- connectionTestOutcome{err: requestErr, checkedAt: checkedAt, duration: checkedAt.Sub(startedAt)}
 	}()
 	return nil
@@ -141,6 +159,7 @@ func (s *ConnectionTestSession) Poll(endpoint, modelName string) {
 				s.state, s.message = ConnectionTestCanceled, "Connection test canceled."
 			case result.err != nil:
 				s.checkedAt, s.duration = result.checkedAt, result.duration
+				s.failure = ClassifyProviderFailure(result.err)
 				s.state, s.message = ConnectionTestFailed, connectionTestFailureMessage(result.err)
 			default:
 				s.checkedAt, s.duration = result.checkedAt, result.duration
@@ -188,6 +207,7 @@ func (s *ConnectionTestSession) Invalidate() {
 	s.endpoint, s.model = "", ""
 	s.state, s.message = ConnectionTestIdle, ""
 	s.checkedAt, s.duration = time.Time{}, 0
+	s.failure = ProviderFailure{}
 	if s.pending != nil {
 		s.pending.discarded = true
 		s.pending.cancel()

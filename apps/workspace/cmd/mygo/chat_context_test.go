@@ -37,6 +37,9 @@ func TestWorkspaceChatUsesOnlySelectedSearchExcerpt(t *testing.T) {
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			t.Errorf("model request: %v", err)
 		}
+		if len(body.Messages) == 1 && r.Header.Get("Authorization") != "Bearer corrected-fixture-key" {
+			t.Error("first request did not use the corrected credential")
+		}
 		select {
 		case requests <- body.Messages:
 		default:
@@ -101,7 +104,21 @@ func TestWorkspaceChatUsesOnlySelectedSearchExcerpt(t *testing.T) {
 	}
 	s.open("chat")
 	ch.draft = firstPrompt
+	const invalidKey = "private fixture key"
+	const correctedKey = "corrected-fixture-key"
+	s.syncChatCredential(ch)
+	ch.apiKey = invalidKey
 	click("Send message with excerpt")
+	if ch.draft != firstPrompt || ch.apiKey != invalidKey || ch.searchExcerpt == nil || ch.searchExcerpt.text != selected ||
+		ch.chat.Snapshot().Active || len(ch.chat.Snapshot().Turns) != 0 || len(s.chatRuns) != 0 || s.modelRequests.InUse() != 0 ||
+		len(requests) != 0 || !strings.Contains(s.status, "invalid model credential") || strings.Contains(s.status, invalidKey) {
+		t.Fatal("invalid key discarded the selected excerpt, draft, or credential, or admitted a request")
+	}
+	ch.apiKey = correctedKey
+	click("Send message with excerpt")
+	if ch.apiKey != "" || ch.draft != "" || ch.searchExcerpt != nil {
+		t.Fatal("accepted send retained request-local input")
+	}
 	first := wait.For(t, "first model request", requests)
 	if len(first) != 1 || first[0].Role != "user" || !strings.HasPrefix(first[0].Content, firstPrompt+"\n") || !strings.HasSuffix(first[0].Content, selected) {
 		t.Fatalf("unexpected request with selected excerpt: %+v", first)

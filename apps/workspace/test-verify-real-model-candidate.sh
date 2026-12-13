@@ -17,8 +17,8 @@ git -C "$repo" commit -qm "test fixture"
   base=$(git rev-parse HEAD)
   zero=0000000000000000000000000000000000000000
   export GITHUB_REPOSITORY=fixture/mygo
-  export GITHUB_BASE_REF=main
-  export GITHUB_HEAD_REF=ci/mygo-real-model-diagnostics-20261204
+  export GITHUB_BASE_REF=ci/mygo-real-model-diagnostics-20261204
+  export GITHUB_HEAD_REF=feat/workspace-provider-inference-check-stacked-20261204
   export EXPECTED_HEAD_REPOSITORY="$GITHUB_REPOSITORY"
   export EXPECTED_BASE="$base"
   export GITHUB_EVENT_NAME=workflow_dispatch
@@ -37,32 +37,39 @@ git -C "$repo" commit -qm "test fixture"
       exit 1
     fi
   }
+  export EXPECTED_SHA="$base" GITHUB_REF=refs/heads/ci/mygo-real-model-diagnostics-20261204
+  reject 'untrusted ref' GITHUB_REF=refs/heads/untrusted-branch
+  reject 'mismatched candidate SHA' EXPECTED_SHA="$zero"
+  reject 'unsupported event' GITHUB_EVENT_NAME=pull_request_target
+  reject 'push on manual-only branch' GITHUB_EVENT_NAME=push GITHUB_REF=refs/heads/fix/workspace-model-endpoint-port
+
+  # Create an actual two-parent merge commit, as GitHub does for the stacked PR.
   git switch -qc feature
-  printf 'candidate changes\n' > feature.txt
+  printf 'stacked changes\n' > feature.txt
   git add feature.txt
-  git commit -qm "candidate changes"
+  git commit -qm "stacked changes"
   export EXPECTED_HEAD=$(git rev-parse HEAD)
   git switch -q --detach "$base"
   git merge -q --no-ff -m "test synthetic merge" "$EXPECTED_HEAD"
   export EXPECTED_SHA=$(git rev-parse HEAD)
-  export GITHUB_EVENT_NAME=pull_request GITHUB_REF=refs/pull/34/merge
+  export GITHUB_EVENT_NAME=pull_request GITHUB_REF=refs/pull/36/merge
   bash "$guard" >/dev/null
   reject 'fork PR' EXPECTED_HEAD_REPOSITORY=untrusted/mygo
   reject 'missing source repo' EXPECTED_HEAD_REPOSITORY=
-  reject 'wrong PR base' GITHUB_BASE_REF=other
-  reject 'wrong PR head' GITHUB_HEAD_REF=untrusted
-  reject 'wrong PR ref' GITHUB_REF=refs/pull/34/head
+  reject 'wrong PR base branch' GITHUB_BASE_REF=main
+  reject 'wrong PR head branch' GITHUB_HEAD_REF=untrusted
+  reject 'wrong PR ref' GITHUB_REF=refs/pull/36/head
   reject 'wrong base parent' EXPECTED_BASE="$zero"
   reject 'wrong head parent' EXPECTED_HEAD="$zero"
   reject 'swapped parents' EXPECTED_BASE="$EXPECTED_HEAD" EXPECTED_HEAD="$base"
-  reject 'wrong candidate SHA' EXPECTED_SHA="$zero"
-  reject 'unsupported event' GITHUB_EVENT_NAME=pull_request_target
+  reject 'wrong synthetic merge SHA' EXPECTED_SHA="$zero"
+  # Preserve the exact Preview PR pair after integrating upstream.
+  GITHUB_BASE_REF=main GITHUB_HEAD_REF=ci/mygo-real-model-diagnostics-20261204 \
+    GITHUB_REF=refs/pull/34/merge bash "$guard" >/dev/null
+  reject 'Preview fork PR' GITHUB_BASE_REF=main GITHUB_HEAD_REF=ci/mygo-real-model-diagnostics-20261204 EXPECTED_HEAD_REPOSITORY=untrusted/mygo
+  reject 'Preview wrong base' GITHUB_BASE_REF=other GITHUB_HEAD_REF=ci/mygo-real-model-diagnostics-20261204
+  reject 'Preview wrong parent' GITHUB_BASE_REF=main GITHUB_HEAD_REF=ci/mygo-real-model-diagnostics-20261204 EXPECTED_HEAD="$zero"
   git switch -q --detach "$EXPECTED_HEAD"
   reject 'direct head instead of synthetic merge' EXPECTED_SHA="$EXPECTED_HEAD"
-  export EXPECTED_SHA="$base" GITHUB_EVENT_NAME=workflow_dispatch GITHUB_REF=refs/heads/ci/mygo-real-model-diagnostics-20261204
-  git switch -q --detach "$base"
-  reject 'untrusted ref' GITHUB_REF=refs/heads/untrusted-branch
-  reject 'mismatched candidate SHA' EXPECTED_SHA="$zero"
-  reject 'push on manual-only branch' GITHUB_EVENT_NAME=push GITHUB_REF=refs/heads/fix/workspace-model-endpoint-port
 )
-printf 'PASS: trusted branch and Preview PR merge candidates accepted; invalid ref, event, repo, SHA and parent combinations rejected\n'
+printf 'PASS: trusted branch and stacked PR merge candidates accepted; invalid ref, event, repo, SHA and parent combinations rejected\n'
