@@ -31,11 +31,15 @@ extract "$old" "$tmp/xerj103"
 extract "$candidate" "$tmp/xerj105"
 # Go test independently verifies the extracted binary digests and versions.
 MYGO_XERJ_QUALITY=1 MYGO_XERJ_RC103="$tmp/xerj103" MYGO_XERJ_RC105="$tmp/xerj105" \
-  go test -json -race -count=1 -timeout=8m -run '^Test(QualityRank|QualitySummary|RetrievalQualityLive|MigrationInventoryRejectsDrift|MigrationCandidateGateRejectsQuality|RetrievalMigrationLive)$' ./plugins/xerj | tee "$tmp/quality.jsonl"
+  go test -json -race -count=1 -timeout=8m -run '^Test(QualityRank|QualitySummary|QualityProcessIdentity|QualityListenerInodeRejectsAmbiguity|RetrievalQualityLive|MigrationInventoryRejectsDrift|MigrationCandidateGateRejectsQuality|PinnedMigrationQualityAcceptsCompleteEvidence|PinnedMigrationQualityRejectsLegacyAnalyzer|RetrievalMigrationLive)$' ./plugins/xerj | tee "$tmp/quality.jsonl"
 python3 apps/workspace/check-required-go-tests.py "$tmp/quality.jsonl" \
   github.com/egoist/mygo/plugins/xerj::TestQualityRank \
   github.com/egoist/mygo/plugins/xerj::TestQualitySummary \
+  github.com/egoist/mygo/plugins/xerj::TestQualityProcessIdentity \
+  github.com/egoist/mygo/plugins/xerj::TestQualityListenerInodeRejectsAmbiguity \
   github.com/egoist/mygo/plugins/xerj::TestRetrievalQualityLive \
   github.com/egoist/mygo/plugins/xerj::TestMigrationInventoryRejectsDrift \
   github.com/egoist/mygo/plugins/xerj::TestMigrationCandidateGateRejectsQuality \
+  github.com/egoist/mygo/plugins/xerj::TestPinnedMigrationQualityAcceptsCompleteEvidence \
+  github.com/egoist/mygo/plugins/xerj::TestPinnedMigrationQualityRejectsLegacyAnalyzer \
   github.com/egoist/mygo/plugins/xerj::TestRetrievalMigrationLive

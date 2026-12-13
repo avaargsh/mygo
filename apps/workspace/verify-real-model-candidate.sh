@@ -6,6 +6,8 @@ event=${GITHUB_EVENT_NAME:?GITHUB_EVENT_NAME must be set}
 diagnostics=ci/mygo-real-model-diagnostics-20261204
 stacked=feat/workspace-provider-inference-check-stacked-20261204
 retrieval=test/xerj-retrieval-quality-20261205
+artifact=feat/preview-artifact-offline-verifier-20261207
+migration=feat/xerj-offline-migration-preflight-20261207
 
 reject() {
   echo "$*" >&2
@@ -14,7 +16,7 @@ reject() {
 case "$event" in
   workflow_dispatch)
     case "$ref" in
-      refs/heads/fix/workspace-model-endpoint-port|"refs/heads/$diagnostics") ;;
+      refs/heads/fix/workspace-model-endpoint-port|"refs/heads/$diagnostics"|"refs/heads/$migration") ;;
       *) reject "unexpected manual real-model candidate ref: $ref" ;;
     esac
     ;;
@@ -25,6 +27,7 @@ case "$event" in
     [[ "$ref" =~ ^refs/pull/[1-9][0-9]*/merge$ ]] || reject "expected synthetic PR merge ref"
     [[ ( "${GITHUB_BASE_REF:-}" == "$diagnostics" && "${GITHUB_HEAD_REF:-}" == "$stacked" ) ||
        ( "${GITHUB_BASE_REF:-}" == "$stacked" && "${GITHUB_HEAD_REF:-}" == "$retrieval" ) ||
+       ( "${GITHUB_BASE_REF:-}" == "$artifact" && "${GITHUB_HEAD_REF:-}" == "$migration" ) ||
        ( "${GITHUB_BASE_REF:-}" == main && "${GITHUB_HEAD_REF:-}" == "$diagnostics" ) ]] ||
       reject "unexpected stacked real-model PR branches"
     [[ -n "${GITHUB_REPOSITORY:-}" && "${EXPECTED_HEAD_REPOSITORY:-}" == "$GITHUB_REPOSITORY" ]] ||

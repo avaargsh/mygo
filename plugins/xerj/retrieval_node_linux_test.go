@@ -97,6 +97,17 @@ func startQualityNode(t *testing.T, version, binary, digest, root string) *quali
 		if resp, err := n.client.Get(endpoint + "/"); err == nil {
 			resp.Body.Close()
 			if resp.StatusCode == http.StatusOK {
+				if err := verifyQualityProcessIdentity(cmd.Process.Pid, digest, cmd.Args, port); err != nil {
+					t.Fatalf("rc.%s readiness process identity: %v", version, err)
+				}
+				select {
+				case <-n.done:
+					t.Fatalf("rc.%s exited during readiness verification: %v", version, n.waitErr)
+				case <-ctx.Done():
+					t.Fatalf("rc.%s startup deadline: %v", version, ctx.Err())
+				default:
+				}
+				t.Logf("rc.%s running executable sha256=%s; argv and loopback listener matched", version, digest)
 				return n
 			}
 		}
