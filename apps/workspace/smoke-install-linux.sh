@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # CI acceptance only: exercise a local build in a disposable HOME.
 set -euo pipefail
-if [[ $# -lt 1 || $# -gt 2 || ( $# == 2 && $2 != --deb-installed ) ]]; then
-  echo 'Usage: smoke-install-linux.sh DIST_DIRECTORY [--deb-installed]' >&2
+if [[ $# -lt 1 || $# -gt 2 || ( $# == 2 && $2 != --deb-installed && $2 != --verify-deb ) ]]; then
+  echo 'Usage: smoke-install-linux.sh DIST_DIRECTORY [--deb-installed | --verify-deb]' >&2
   exit 2
 fi
 dist=$(cd "$1" && pwd -P)
@@ -36,8 +36,29 @@ export XDG_DATA_HOME="$HOME/.local/share"
 export XDG_CACHE_HOME="$HOME/.cache"
 mkdir -p "$HOME" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_CACHE_HOME"
 cd "$dist"
-sha256sum -c SHA256SUMS
 archive=mygo-workspace-0.1.0-linux-amd64.tar.gz
+# Checking a manifest does not prove that it lists every required artifact.
+# Require exactly one canonical record for each artifact used by this mode.
+required=("$archive" install.sh)
+if [[ "$mode" == --deb-installed || "$mode" == --verify-deb ]]; then
+  required=("$archive" mygo-workspace_0.1.0_amd64.deb)
+fi
+for artifact in "${required[@]}"; do
+  if ! awk -v name="$artifact" '
+    length($1) == 64 && $1 ~ /^[[:xdigit:]]+$/ &&
+      (substr($0, 65) == "  " name || substr($0, 65) == " *" name) { count++ }
+    END { exit count != 1 }
+  ' SHA256SUMS; then
+    echo "FAIL: SHA256SUMS must contain exactly one entry for $artifact" >&2
+    exit 1
+  fi
+done
+sha256sum --strict -c SHA256SUMS
+# CI can verify the candidate before apt is allowed to execute package scripts.
+if [[ "$mode" == --verify-deb ]]; then
+  echo 'PASS: DEB and TAR checksums verified before installation'
+  exit 0
+fi
 if [[ "$mode" == --deb-installed ]]; then
   test "$(dpkg-query -W -f='${Status} ${Version}' mygo-workspace)" = 'install ok installed 0.1.0'
   launcher=/usr/bin/mygo-workspace
@@ -51,11 +72,25 @@ else
   installed_notice="$app/copyright"
   desktop="$XDG_DATA_HOME/applications/mygo-workspace.desktop"
 fi
-test -x "$launcher"
-test -s "$app/libghostty-vt.so"
+# A version string and an installation success message do not prove that the
+# installed launcher is about to execute this candidate. The checksummed TAR
+# is the common reference for both installation modes.
+if ! [[ -x "$launcher" && -L "$launcher" ]] ||
+   [[ "$(readlink -f -- "$launcher")" != "$(readlink -f -- "$app/mygo-workspace")" ]]; then
+  echo 'FAIL: installed launcher does not resolve to the candidate executable' >&2
+  exit 1
+fi
+for payload in mygo-workspace libghostty-vt.so; do
+  if ! [[ -f "$app/$payload" && ! -L "$app/$payload" ]] ||
+     ! tar -xOzf "$archive" "$payload" | cmp - "$app/$payload"; then
+    echo "FAIL: installed $payload does not match the checksummed archive" >&2
+    exit 1
+  fi
+done
 test -s "$installed_notice"
 tar -xOzf "$archive" copyright | cmp - "$installed_notice"
 test -s "$desktop"
+echo 'PASS: installed launcher, executable, library and notice match candidate payload'
 start_app() {
   "$launcher" >>"$work/app.log" 2>&1 &
   pid=$!
@@ -124,6 +159,40 @@ wait_for_state() {
   return 1
 }
 state="$XDG_CONFIG_HOME/MyGoWorkspace/state.json"
+# The provider candidate has a separate installed first-use/restart gate.
+# Use disposable configuration so the existing layout/Search smoke starts
+# with precisely the same fresh state even when this gate is enabled.
+if [[ "${MYGO_VERIFY_INSTALLED_MODEL:-0}" == 1 ]]; then
+  workspace_config="$XDG_CONFIG_HOME"
+  XDG_CONFIG_HOME="$work/model-config"
+  mkdir -p "$XDG_CONFIG_HOME"
+  state="$XDG_CONFIG_HOME/MyGoWorkspace/state.json"
+  start_app
+  /usr/bin/python3 "$probe" --provider
+  xdotool key --clearmodifiers ctrl+s
+  wait_for_state
+  close_app
+  start_app
+  /usr/bin/python3 "$probe" --check-provider
+  close_app
+  XDG_CONFIG_HOME="$workspace_config"
+  state="$XDG_CONFIG_HOME/MyGoWorkspace/state.json"
+fi
+# Exercise Terminal in its own fresh configuration before the search/browser flow.
+# The explicit flag also permits independent installed acceptance without XERJ.
+if [[ "${MYGO_VERIFY_INSTALLED_TERMINAL:-0}" == 1 || -n "${MYGO_XERJ_APP_LIVE_INDEX:-}" ]]; then
+  workspace_config="$XDG_CONFIG_HOME"
+  XDG_CONFIG_HOME="$work/terminal-config"
+  mkdir -p "$XDG_CONFIG_HOME"
+  state="$XDG_CONFIG_HOME/MyGoWorkspace/state.json"
+  SHELL=/bin/sh start_app
+  MYGO_TERMINAL_TEST_HOME="$HOME" /usr/bin/python3 "$probe" --open-terminal-interaction
+  xdotool key --clearmodifiers ctrl+s
+  wait_for_state
+  close_app
+  XDG_CONFIG_HOME="$workspace_config"
+  state="$XDG_CONFIG_HOME/MyGoWorkspace/state.json"
+fi
 start_app
 xdotool key --clearmodifiers ctrl+shift+e
 cancel_dirty_close

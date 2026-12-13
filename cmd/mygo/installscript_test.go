@@ -228,6 +228,146 @@ func TestInstallScript(t *testing.T) {
 	t.Setenv("PATH", path)
 	installed("1.0.0")
 
+	// Failing the final move after staging a valid upgrade must not remove
+	// the working bundle or its existing command links.
+	realMV, err := exec.LookPath("mv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mv := filepath.Join(bin, "mv")
+	failReplacement := `#!/bin/sh
+source=$1
+if [ "$source" = -n ]; then source=$2; fi
+case "$source" in
+  */new|*/new/my-app.app|*/.my-app.app.install)
+    if [ "${MYGO_TEST_INTERRUPT_UPGRADE:-}" = 1 ]; then
+      kill -TERM "$PPID" || exit 74
+      exit 73
+    fi
+    if [ -z "${MYGO_TEST_COMPETING_APP:-}" ]; then
+      exit 73
+    fi
+    mkdir "$MYGO_TEST_COMPETING_APP" || exit 75
+    if [ "${MYGO_TEST_EMPTY_COMPETING_APP:-}" != 1 ]; then
+      printf '%s' competing >"$MYGO_TEST_COMPETING_APP/my-app"
+    fi
+    ;;
+esac
+exec "$MYGO_TEST_REAL_MV" "$@"
+`
+	if err := os.WriteFile(mv, []byte(failReplacement), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("MYGO_TEST_REAL_MV", realMV)
+	upgrade := filepath.Join(published, "my-app-1.1.0-linux-amd64.tar.gz")
+	t.Setenv("MYGO_TEST_COMPETING_APP", "")
+	out, upgradeErr := exec.Command("sh", alone, upgrade).CombinedOutput()
+	if upgradeErr == nil {
+		t.Fatalf("upgrade unexpectedly succeeded:\n%s", out)
+	}
+	installed("1.0.0")
+	if got, err := exec.Command(filepath.Join(binDir, "my-app")).Output(); err != nil || string(got) != "1.0.0\n" {
+		t.Fatalf("old command after failed upgrade = %q, %v", got, err)
+	}
+
+	// Interrupt the installer after it has moved the previous bundle but
+	// before placing the new one. Its EXIT trap must restore the old app.
+	t.Setenv("MYGO_TEST_INTERRUPT_UPGRADE", "1")
+	out, upgradeErr = exec.Command("sh", alone, upgrade).CombinedOutput()
+	t.Setenv("MYGO_TEST_INTERRUPT_UPGRADE", "")
+	if upgradeErr == nil {
+		t.Fatalf("interrupted upgrade unexpectedly succeeded:\n%s", out)
+	}
+	installed("1.0.0")
+	if got, err := exec.Command(filepath.Join(binDir, "my-app")).Output(); err != nil || string(got) != "1.0.0\n" {
+		t.Fatalf("old command after interrupted upgrade = %q, %v", got, err)
+	}
+	if stages, err := filepath.Glob(filepath.Join(home, ".local", ".my-app.app.install.*")); err != nil || len(stages) != 0 {
+		t.Fatalf("interrupted upgrade left transaction directories: %v, %v", stages, err)
+	}
+
+	// A competing placement after the old bundle is moved must not make
+	// mv nest the staged bundle inside the new destination and report success.
+	t.Setenv("MYGO_TEST_COMPETING_APP", appDir)
+	out, upgradeErr = exec.Command("sh", alone, upgrade).CombinedOutput()
+	if upgradeErr == nil {
+		t.Fatalf("upgrade over a competing bundle reported success:\n%s", out)
+	}
+	if entries, err := os.ReadDir(appDir); err != nil || len(entries) != 1 || entries[0].Name() != "my-app" {
+		t.Fatalf("upgrade modified the competing bundle: %v, %v", entries, err)
+	}
+	if got, err := os.ReadFile(filepath.Join(appDir, "my-app")); err != nil || string(got) != "competing" {
+		t.Fatalf("competing executable = %q, %v", got, err)
+	}
+	backups, err := filepath.Glob(filepath.Join(home, ".local", ".my-app.app.install.*", "previous", "my-app.app"))
+	if err != nil || len(backups) != 1 || !strings.Contains(string(out), backups[0]) {
+		t.Fatalf("expected one reported previous bundle, got %v, %v:\n%s", backups, err, out)
+	}
+	if err := os.RemoveAll(appDir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(backups[0], appDir); err != nil {
+		t.Fatal(err)
+	}
+	installed("1.0.0")
+
+	// An empty competing directory must also be preserved: GNU mv without
+	// no-clobber can replace an empty directory and report success.
+	t.Setenv("MYGO_TEST_EMPTY_COMPETING_APP", "1")
+	out, upgradeErr = exec.Command("sh", alone, upgrade).CombinedOutput()
+	t.Setenv("MYGO_TEST_EMPTY_COMPETING_APP", "")
+	if err := os.Remove(mv); err != nil {
+		t.Fatal(err)
+	}
+	if upgradeErr == nil {
+		t.Fatalf("upgrade over an empty competing directory reported success:\n%s", out)
+	}
+	if entries, err := os.ReadDir(appDir); err != nil || len(entries) != 0 {
+		t.Fatalf("upgrade changed the empty competing directory: %v, %v", entries, err)
+	}
+	backups, err = filepath.Glob(filepath.Join(home, ".local", ".my-app.app.install.*", "previous", "my-app.app"))
+	if err != nil || len(backups) != 1 || !strings.Contains(string(out), backups[0]) {
+		t.Fatalf("expected one reported previous bundle, got %v, %v:\n%s", backups, err, out)
+	}
+	if err := os.Remove(appDir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(backups[0], appDir); err != nil {
+		t.Fatal(err)
+	}
+	installed("1.0.0")
+
+	// If desktop registration fails after placement, keep the previous
+	// executable recoverable without undoing partially updated launchers.
+	badDataHome := filepath.Join(t.TempDir(), "not-a-directory")
+	if err := os.WriteFile(badDataHome, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	originalDataHome := os.Getenv("XDG_DATA_HOME")
+	t.Setenv("XDG_DATA_HOME", badDataHome)
+	out, upgradeErr = exec.Command("sh", alone, upgrade).CombinedOutput()
+	t.Setenv("XDG_DATA_HOME", originalDataHome)
+	if upgradeErr == nil || strings.Contains(string(out), "Installed My App:") {
+		t.Fatalf("desktop registration failure reported success: %v\n%s", upgradeErr, out)
+	}
+	if got, err := exec.Command(filepath.Join(binDir, "my-app")).Output(); err != nil || string(got) != "1.1.0\n" {
+		t.Fatalf("placed bundle command after registration failure = %q, %v", got, err)
+	}
+	backups, err = filepath.Glob(filepath.Join(home, ".local", ".my-app.app.install.*", "previous", "my-app.app"))
+	if err != nil || len(backups) != 1 || !strings.Contains(string(out), backups[0]) {
+		t.Fatalf("expected one reported previous bundle after registration failure, got %v, %v:\n%s", backups, err, out)
+	}
+	if got, err := exec.Command(filepath.Join(backups[0], "my-app")).Output(); err != nil || string(got) != "1.0.0\n" {
+		t.Fatalf("preserved previous executable = %q, %v", got, err)
+	}
+	if err := os.RemoveAll(appDir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(backups[0], appDir); err != nil {
+		t.Fatal(err)
+	}
+	installed("1.0.0")
+
 	// It warns when the library cache has no WebKitGTK, and only then.
 	libc := "\tlibc.so.6 (libc6,x86-64, OS ABI: Linux 3.2.0) => /lib/x86_64-linux-gnu/libc.so.6\n"
 	for _, cache := range []struct {
@@ -263,6 +403,23 @@ func TestInstallScript(t *testing.T) {
 	other := filepath.Join(home, ".local", "share", "applications", "other.url-handler.desktop")
 	os.WriteFile(handler, []byte(`Exec="`+appDir+`/my-app" %u`+"\n"), 0o644)
 	os.WriteFile(other, []byte("Exec=/usr/bin/other %u\n"), 0o644)
+	// References to this app in foreign launcher metadata or arguments do
+	// not make the launcher ours. Only its main executable establishes ownership.
+	foreignHandlers := map[string]string{
+		"duplicate-exec": "[Desktop Entry]\nExec=\"" + appDir + "/my-app\" %u\nExec=/usr/bin/other %u\n",
+		"repeated-exec":  "[Desktop Entry]\nExec=\"" + appDir + "/my-app\" %u\nExec=\"" + appDir + "/my-app\" %u\n",
+		"before-group":   "Exec=\"" + appDir + "/my-app\" %u\n[Desktop Entry]\nExec=/usr/bin/other %u\n",
+		"repeated-group": "[Desktop Entry]\nExec=\"" + appDir + "/my-app\" %u\n[Desktop Action Open]\nExec=/usr/bin/other\n[Desktop Entry]\nExec=/usr/bin/other\n",
+		"comment":        "Exec=/usr/bin/other %u\nComment=Reference to " + appDir + "/my-app\n",
+		"argument":       "Exec=/usr/bin/other \"" + appDir + "/my-app\" %u\n",
+		"prefix":         "Exec=\"" + appDir + "/my-app-helper\" %u\n",
+		"action":         "[Desktop Entry]\nName=Other\n[Desktop Action Open]\nExec=\"" + appDir + "/my-app\" %u\n",
+	}
+	for name, contents := range foreignHandlers {
+		if err := os.WriteFile(filepath.Join(filepath.Dir(other), name+".url-handler.desktop"), []byte(contents), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
 	dropped := filepath.Join(binDir, "my-old-app")
 	if err := os.Symlink(filepath.Join(appDir, "my-app"), dropped); err != nil {
 		t.Fatal(err)
@@ -277,6 +434,12 @@ func TestInstallScript(t *testing.T) {
 	}
 	if _, err := os.Stat(other); err != nil {
 		t.Errorf("the entry of another app was removed: %v", err)
+	}
+	for name, want := range foreignHandlers {
+		got, err := os.ReadFile(filepath.Join(filepath.Dir(other), name+".url-handler.desktop"))
+		if err != nil || string(got) != want {
+			t.Errorf("foreign handler %s changed or removed: %q, %v", name, got, err)
+		}
 	}
 	if _, err := os.Stat(notes); err != nil {
 		t.Errorf("the command of another program was removed: %v", err)

@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -43,6 +44,14 @@ func NewClient(endpoint, model string) (*Client, error) {
 	if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.Opaque != "" || !strings.HasSuffix(u.Path, "/chat/completions") || strings.ContainsAny(endpoint, "\\\r\n\t ") {
 		return nil, errors.New("invalid chat completions endpoint")
 	}
+	if port := u.Port(); port != "" {
+		n, err := strconv.ParseUint(port, 10, 16)
+		if err != nil || n == 0 {
+			return nil, errors.New("invalid model endpoint port")
+		}
+	} else if strings.HasSuffix(u.Host, ":") {
+		return nil, errors.New("invalid model endpoint port")
+	}
 	ip := net.ParseIP(u.Hostname())
 	if u.Scheme != "https" && !(u.Scheme == "http" && ip != nil && ip.IsLoopback()) {
 		return nil, errors.New("HTTPS required except literal loopback HTTP")
@@ -58,7 +67,7 @@ func NewClient(endpoint, model string) (*Client, error) {
 // Close releases idle HTTP connections. Active calls belong to their context.
 func (c *Client) Close() { c.http.CloseIdleConnections() }
 
-func (c *Client) request(ctx context.Context, apiKey string, messages []Message, stream bool) (*http.Response, error) {
+func (c *Client) request(ctx context.Context, apiKey string, messages []Message, stream bool, maxTokens int) (*http.Response, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -82,7 +91,8 @@ func (c *Client) request(ctx context.Context, apiKey string, messages []Message,
 		Model    string    `json:"model"`
 		Messages []Message `json:"messages"`
 		Stream   bool      `json:"stream"`
-	}{c.model, messages, stream})
+		MaxTokens int      `json:"max_tokens,omitempty"`
+	}{c.model, messages, stream, maxTokens})
 	if err != nil || len(body) > maxRequestBytes {
 		return nil, errors.New("invalid or oversized model request")
 	}
@@ -101,16 +111,26 @@ func (c *Client) request(ctx context.Context, apiKey string, messages []Message,
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-		return nil, errors.New("model request failed")
+		return nil, modelTransportError(ctx, err, "model request failed")
 	}
 	return resp, nil
 }
 
+// modelTransportError preserves cancellation and timeout identity without
+// returning raw transport errors, which may contain sensitive endpoint details.
+func modelTransportError(ctx context.Context, err error, fallback string) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	var networkError net.Error
+	if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &networkError) && networkError.Timeout()) {
+		return context.DeadlineExceeded
+	}
+	return errors.New(fallback)
+}
+
 func (c *Client) Complete(ctx context.Context, apiKey string, messages []Message) (Completion, error) {
-	resp, err := c.request(ctx, apiKey, messages, false)
+	resp, err := c.request(ctx, apiKey, messages, false, 0)
 	if err != nil {
 		return Completion{}, err
 	}
@@ -120,16 +140,15 @@ func (c *Client) Complete(ctx context.Context, apiKey string, messages []Message
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
 	if err != nil {
-		if ctx.Err() != nil {
-			return Completion{}, ctx.Err()
-		}
-		return Completion{}, errors.New("could not read model response")
+		return Completion{}, modelTransportError(ctx, err, "could not read model response")
 	}
 	if len(data) > maxResponseBytes || !utf8.Valid(data) {
 		return Completion{}, errors.New("invalid or oversized model response")
 	}
 	var result struct {
+		Error   json.RawMessage `json:"error"`
 		Choices []struct {
+			Index   *int `json:"index"`
 			Message struct {
 				Role         string
 				Content      *string
@@ -139,12 +158,17 @@ func (c *Client) Complete(ctx context.Context, apiKey string, messages []Message
 			FinishReason string `json:"finish_reason"`
 		}
 	}
-	if json.Unmarshal(data, &result) != nil || len(result.Choices) != 1 {
+	if json.Unmarshal(data, &result) != nil || len(result.Choices) != 1 || (len(result.Error) > 0 && string(result.Error) != "null") {
 		return Completion{}, errors.New("invalid model response")
 	}
 	choice := result.Choices[0]
-	if choice.Message.Role != "assistant" || choice.Message.Content == nil || len(choice.Message.ToolCalls) > 0 || (len(choice.Message.FunctionCall) > 0 && string(choice.Message.FunctionCall) != "null") || choice.FinishReason == "tool_calls" || choice.FinishReason == "function_call" {
+	if (choice.Index != nil && *choice.Index != 0) || choice.Message.Role != "assistant" || choice.Message.Content == nil || len(choice.Message.ToolCalls) > 0 || (len(choice.Message.FunctionCall) > 0 && string(choice.Message.FunctionCall) != "null") {
 		return Completion{}, errors.New("unsupported model response")
+	}
+	switch choice.FinishReason {
+	case "stop", "length", "content_filter":
+	default:
+		return Completion{}, errors.New("unsupported model finish reason")
 	}
 	return Completion{Text: *choice.Message.Content, FinishReason: choice.FinishReason}, nil
 }

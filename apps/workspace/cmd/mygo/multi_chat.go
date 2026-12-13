@@ -75,10 +75,20 @@ func chatIdentity(ch *chatViewSession) string {
 	return ch.sessionID
 }
 
+func (s *shell) closeProviderPickers() {
+	for _, session := range s.content.SessionsForProvider("chat") {
+		if ch, ok := session.Value.(*chatViewSession); ok && ch != nil {
+			ch.providerPicker.close()
+		}
+	}
+}
+
 func (s *shell) closeChats() {
+	s.closeProviderPickers()
 	for _, session := range s.content.SessionsForProvider("chat") {
 		if ch, ok := session.Value.(*chatViewSession); ok && ch != nil {
 			ch.chat.Cancel()
+			ch.connectionTest.Cancel()
 			ch.apiKey = ""
 			ch.searchExcerpt, ch.searchExcerptOpen = nil, false
 		}
@@ -93,12 +103,22 @@ func (s *shell) renderHiddenChats(c *ui.Context, snapshot core.WorkspaceSnapshot
 		if !ok || ch == nil || core.SessionOwner(snapshot, session.ID) != "" {
 			continue
 		}
+		ch.providerPicker.close()
+		ch.providerPicker.discovery.Poll()
+		ch.connectionTest.Poll(ch.endpoint, ch.modelName)
+		if ch.connectionTest.Active() {
+			c.After(100 * time.Millisecond)
+		}
 		ui.Row(c.Key("hidden-"+session.ID)).Gap(spaceControl).Wrap().Children(func() {
 			ui.Button(c, "Reopen "+session.Title).OnClick(func() { s.open(session.ID) })
 			if ch.chat.Snapshot().Active {
 				c.After(100 * time.Millisecond)
 				ui.Text(c, "Generating").FontSize(fontSmall)
 				ui.Button(c, "Stop "+session.Title).OnClick(func() { ch.chat.Cancel() })
+			}
+			if ch.connectionTest.Active() {
+				ui.Text(c, "Testing model inference").FontSize(fontSmall)
+				ui.Button(c, "Cancel model test "+session.Title).OnClick(func() { ch.connectionTest.Cancel() })
 			}
 		})
 	}

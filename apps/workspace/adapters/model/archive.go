@@ -52,10 +52,25 @@ func (a chatArchive) validate() error {
 	return nil
 }
 
+// archiveFileInfo rejects links and special files at the workspace archive
+// path before opening or replacing it. A named pipe can otherwise block
+// the UI indefinitely; a link could load a different workspace's history.
+func archiveFileInfo(path string) (os.FileInfo, error) {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, errors.New("chat archive is not a regular file")
+	}
+	return info, nil
+}
+
 // SaveChatArchive writes an explicit snapshot to a caller-selected path.
 // Chat text and endpoint/model are plaintext; credentials are not accepted.
 // The caller must serialize writes to the same path. Active and empty chats
-// are rejected. A successful save replaces the file using a private temp file.
+// are rejected, as are links and special files. A successful save replaces
+// the regular file using a private temp file.
 func SaveChatArchive(path, endpoint, modelName string, s *ChatSession) error {
 	if s == nil {
 		return errors.New("missing chat session")
@@ -74,6 +89,9 @@ func SaveChatArchive(path, endpoint, modelName string, s *ChatSession) error {
 	}
 	if len(data) > maxChatArchiveBytes {
 		return errors.New("chat archive exceeds size limit")
+	}
+	if _, err := archiveFileInfo(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
 	}
 	f, err := os.CreateTemp(filepath.Dir(path), ".chat-*")
 	if err != nil {
@@ -94,14 +112,26 @@ func SaveChatArchive(path, endpoint, modelName string, s *ChatSession) error {
 }
 
 // LoadChatArchive validates the entire archive before returning a fresh idle
-// session and the saved model binding. It never resumes or sends a request.
+// session and the saved model binding. Links and special files are rejected.
+// It never resumes or sends a request.
 // The caller must explicitly confirm the restored binding before sending.
 func LoadChatArchive(path string) (*ChatSession, string, string, error) {
+	info, err := archiveFileInfo(path)
+	if err != nil {
+		return nil, "", "", err
+	}
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, "", "", err
 	}
 	defer f.Close()
+	opened, err := f.Stat()
+	if err != nil {
+		return nil, "", "", err
+	}
+	if !opened.Mode().IsRegular() || !os.SameFile(info, opened) {
+		return nil, "", "", errors.New("chat archive changed during open")
+	}
 	data, err := io.ReadAll(io.LimitReader(f, maxChatArchiveBytes+1))
 	if err != nil {
 		return nil, "", "", err

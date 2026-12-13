@@ -89,7 +89,8 @@ func (c *Client) Search(ctx context.Context, query string, limit int) ([]Hit, er
 		return nil, errors.New("XERJ response exceeds budget")
 	}
 	var result struct {
-		TimedOut bool `json:"timed_out"`
+		Error    json.RawMessage `json:"error"`
+		TimedOut bool            `json:"timed_out"`
 		Shards   struct {
 			Failed int `json:"failed"`
 		} `json:"_shards"`
@@ -110,6 +111,9 @@ func (c *Client) Search(ctx context.Context, query string, limit int) ([]Hit, er
 	}
 	if err = json.Unmarshal(raw, &result); err != nil {
 		return nil, err
+	}
+	if len(result.Error) > 0 && string(result.Error) != "null" {
+		return nil, errors.New("XERJ search returned an error response")
 	}
 	if result.TimedOut || result.Shards.Failed != 0 {
 		return nil, errors.New("incomplete XERJ search")

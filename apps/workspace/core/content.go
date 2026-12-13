@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"strings"
 	"unicode/utf8"
 )
@@ -126,7 +125,7 @@ type Note struct {
 
 func OpenNote(path string) (*Note, error) {
 	n := &Note{path: path}
-	f, err := os.Open(path)
+	f, err := openWorkspaceFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return n, nil
 	}
@@ -152,22 +151,7 @@ func (n *Note) Save() error {
 	if len(n.Text) > maxNoteBytes || !utf8.ValidString(n.Text) {
 		return errors.New("note must be valid UTF-8 and at most 1 MiB")
 	}
-	f, err := os.CreateTemp(filepath.Dir(n.path), ".note-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(f.Name())
-	defer f.Close()
-	if _, err = f.WriteString(n.Text); err != nil {
-		return err
-	}
-	if err = f.Sync(); err != nil {
-		return err
-	}
-	if err = f.Close(); err != nil {
-		return err
-	}
-	if err = os.Rename(f.Name(), n.path); err != nil {
+	if err := writeWorkspaceFile(n.path, []byte(n.Text)); err != nil {
 		return err
 	}
 	n.saved = n.Text

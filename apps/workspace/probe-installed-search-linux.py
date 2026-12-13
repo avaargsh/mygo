@@ -3,13 +3,14 @@
 
 import json
 import os
+import shlex
 import subprocess
 import sys
+import tempfile
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from threading import Event, Thread
-
-import pyatspi
+from threading import Event, Lock, Thread
+from urllib.parse import urlsplit
 
 
 def walk(node):
@@ -86,12 +87,27 @@ def enter(label, value):
 NOTE = "Workspace note acceptance marker"
 QUESTION = "What is the synthetic Workspace marker?"
 ANSWER = "The synthetic Workspace marker is blue."
+MODEL = "workspace-fixture"
+PROFILE_ID = "native-model"
+PROFILE_NAME = "Native model fixture"
 
-def exercise_workspace():
-    page_requested, model_requested = Event(), Event()
 
+def workspace_fixture(page_requested, model_requested, record_model):
+    """Shared loopback protocol fixture; independent of the native AT-SPI driver."""
     class Fixture(BaseHTTPRequestHandler):
         def do_GET(self):
+            if self.path == "/v1/models":
+                record_model("catalog")
+                if self.headers.get("Authorization"):
+                    self.send_error(400)
+                    return
+                body = json.dumps({"object": "list", "data": [{"id": MODEL}]}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
             if self.path != "/workspace-probe":
                 self.send_error(404)
                 return
@@ -107,11 +123,12 @@ def exercise_workspace():
             if self.path != "/v1/chat/completions":
                 self.send_error(404)
                 return
+            record_model("chat")
             request = json.loads(
                 self.rfile.read(int(self.headers["Content-Length"]))
             )
             if (
-                request.get("model") != "workspace-fixture"
+                request.get("model") != MODEL
                 or request.get("stream") is not True
                 or request.get("messages") != [{"role": "user", "content": QUESTION}]
                 or self.headers.get("Authorization")
@@ -130,7 +147,12 @@ def exercise_workspace():
             self.wfile.write(body)
             model_requested.set()
 
-    with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server:
+    return Fixture
+
+
+def exercise_workspace():
+    page_requested, model_requested = Event(), Event()
+    with ThreadingHTTPServer(("127.0.0.1", 0), workspace_fixture(page_requested, model_requested, lambda _: None)) as server:
         worker = Thread(target=server.serve_forever, daemon=True)
         worker.start()
         origin = f"http://127.0.0.1:{server.server_port}"
@@ -172,7 +194,7 @@ def exercise_workspace():
 
             click("Chat")
             enter("Chat completions endpoint", origin + "/v1/chat/completions")
-            enter("Model name", "workspace-fixture")
+            enter("Model name", MODEL)
             enter("Message", QUESTION)
             send = find("Send message")
             if not send.getState().contains(pyatspi.STATE_ENABLED):
@@ -199,6 +221,106 @@ def exercise_workspace():
             server.shutdown()
             worker.join(timeout=5)
 
+def saved_provider(expected_endpoint=None):
+    path = os.path.join(os.environ["XDG_CONFIG_HOME"], "MyGoWorkspace", "providers.json")
+    with open(path, encoding="utf-8") as file:
+        registry = json.load(file)
+    profiles = registry.get("profiles", [])
+    if len(profiles) != 1:
+        raise RuntimeError("Expected exactly one installed fixture provider")
+    endpoint = profiles[0].get("endpoint", "")
+    url = urlsplit(endpoint)
+    if (
+        url.scheme != "http" or url.hostname != "127.0.0.1" or url.port is None
+        or url.path != "/v1/chat/completions" or url.query or url.fragment or url.username or url.password
+        or (expected_endpoint is not None and endpoint != expected_endpoint)
+    ):
+        raise RuntimeError("Saved provider endpoint is not the expected loopback fixture")
+    expected = {
+        "version": 1, "default_id": PROFILE_ID,
+        "profiles": [{"id": PROFILE_ID, "name": PROFILE_NAME, "endpoint": endpoint, "model": MODEL}],
+    }
+    if registry != expected:
+        raise RuntimeError("Unexpected provider registry schema or values")
+    return endpoint
+
+
+def assert_applied_provider(endpoint):
+    # Model providers is hidden by the modal. Waiting for it again verifies
+    # that the Use profile action closed the modal before inspecting inputs.
+    find("Model providers")
+    for label, expected in (("Chat completions endpoint", endpoint), ("Model name", MODEL)):
+        if find(label).queryText().getText(0, -1) != expected:
+            raise RuntimeError(f"Explicit provider selection did not update {label}")
+
+
+def exercise_provider():
+    requests, lock = [], Lock()
+    model_requested = Event()
+
+    def record(request):
+        with lock:
+            requests.append(request)
+
+    def require_requests(expected):
+        with lock:
+            if requests != expected:
+                raise RuntimeError(f"Unexpected model request sequence: {requests!r}, expected {expected!r}")
+
+    handler = workspace_fixture(Event(), model_requested, record)
+    with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
+        worker = Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        endpoint = f"http://127.0.0.1:{server.server_port}/v1/chat/completions"
+        try:
+            click("Chat")
+            click("Model providers")
+            enter("Profile ID", PROFILE_ID)
+            enter("Display name", PROFILE_NAME)
+            enter("Chat completions endpoint", endpoint)
+            require_requests([])
+            click("Discover models")
+            click(MODEL)
+            require_requests(["catalog"])
+            click("Save as default")
+            find(f"{PROFILE_NAME} ({PROFILE_ID}) · Default")
+            saved_provider(endpoint)
+            # No scroll or direct handler invocation: the first-use action
+            # must be actually clickable after closing the discovered list.
+            click("Use profile")
+            assert_applied_provider(endpoint)
+            require_requests(["catalog"])
+            print("PASS: installed Model discovered, saved and explicitly applied a provider without generating")
+            enter("Message", QUESTION)
+            click("Send message")
+            if not model_requested.wait(10):
+                raise RuntimeError("Installed Model did not reach its loopback streaming fixture")
+            find(ANSWER, contains=True)
+            find("Finish: stop")
+            require_requests(["catalog", "chat"])
+            print("PASS: installed Model rendered a streamed reply using the selected provider")
+        finally:
+            server.shutdown()
+            worker.join(timeout=5)
+
+
+def check_restored_provider():
+    endpoint = saved_provider()
+    # Chat is restored as the active tab. It must reopen idle, not
+    # automatically bind or replay the saved conversation.
+    find("Model providers")
+    for label in ("Chat completions endpoint", "Model name", "Message"):
+        if find(label).queryText().getText(0, -1):
+            raise RuntimeError(f"Restart unexpectedly restored Chat input {label}")
+    for node in walk(pyatspi.Registry.getDesktop(0)):
+        if node.name in (QUESTION, ANSWER, "Assistant · completed"):
+            raise RuntimeError("Restart unexpectedly restored the synthetic Chat transcript")
+    click("Model providers")
+    find(f"{PROFILE_NAME} ({PROFILE_ID}) · Default")
+    click("Use profile")
+    assert_applied_provider(endpoint)
+    print("PASS: installed Model registry survived restart; explicit selection required")
+
 
 def check_restored_workspace():
     click("Notes")
@@ -211,7 +333,101 @@ def check_restored_workspace():
     find("Search local documents")
     print("PASS: saved note restored and restored Terminal remained idle")
 
+def terminal_view():
+    """Find the terminal surface, not the identically named launcher button."""
+    deadline = time.monotonic() + 12
+    while time.monotonic() < deadline:
+        for node in walk(pyatspi.Registry.getDesktop(0)):
+            try:
+                if node.name != "Terminal" or node.getRole() == pyatspi.ROLE_PUSH_BUTTON:
+                    continue
+                if not node.getState().contains(pyatspi.STATE_FOCUSABLE):
+                    continue
+                bounds = node.queryComponent().getExtents(pyatspi.DESKTOP_COORDS)
+                return node, bounds
+            except (LookupError, NotImplementedError, RuntimeError):
+                continue
+        time.sleep(0.15)
+    raise RuntimeError("No accessible focusable Terminal surface")
+
+
+def exercise_terminal_interaction():
+    # Run in a disposable HOME with a fresh, idle Terminal tab already active.
+    home = os.environ.get("MYGO_TERMINAL_TEST_HOME")
+    if not home or not os.path.isabs(home) or os.path.realpath(home) != os.path.realpath(os.environ["HOME"]):
+        raise RuntimeError("Set MYGO_TERMINAL_TEST_HOME to the disposable application HOME")
+    find("Start shell to open a local interactive terminal.")
+    click("Start shell")
+    find("Terminal: running")
+    _, bounds = terminal_view()
+    window = find("MyGo Workspace", component=True)
+    # This dedicated probe assumes a normal desktop window, not a tiny split.
+    # A nonzero rectangle alone would accept the observed cursor-only sliver.
+    if (
+        bounds.width < 160 or bounds.height < 100
+        or bounds.x < window.x or bounds.y < window.y
+        or bounds.x + bounds.width > window.x + window.width
+        or bounds.y + bounds.height > window.y + window.height
+    ):
+        raise RuntimeError(f"Terminal surface is too small or clipped: {bounds}; window={window}")
+    print(f"PASS: Terminal surface geometry {bounds}", flush=True)
+    xdotool("mousemove", str(bounds.x + bounds.width // 2), str(bounds.y + bounds.height // 2), "click", "1")
+    deadline = time.monotonic() + 3
+    while not terminal_view()[0].getState().contains(pyatspi.STATE_FOCUSED):
+        if time.monotonic() >= deadline:
+            raise RuntimeError("Click did not focus the Terminal surface")
+        time.sleep(0.05)
+    print("PASS: Terminal surface acquired keyboard focus", flush=True)
+
+    with tempfile.TemporaryDirectory(prefix="mygo-pty-probe-", dir=home) as directory:
+        marker = os.path.join(directory, "marker")
+        size = os.path.join(directory, "size")
+        command = (
+            "printf '%s' mygo-pty-ok > " + shlex.quote(marker)
+            + "; stty size > " + shlex.quote(size)
+        )
+        xdotool("type", "--clearmodifiers", "--delay", "5", command)
+        xdotool("key", "--clearmodifiers", "Return")
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            if os.path.isfile(marker) and os.path.isfile(size):
+                with open(marker, encoding="utf-8") as file:
+                    value = file.read()
+                with open(size, encoding="utf-8") as file:
+                    dimensions = file.read().split()
+                if value == "mygo-pty-ok" and len(dimensions) == 2:
+                    rows, cols = map(int, dimensions)
+                    if rows < 4 or cols < 10:
+                        raise RuntimeError(f"Unusable PTY dimensions: {rows}x{cols}")
+                    print(f"PASS: typed command executed in PTY ({rows}x{cols})", flush=True)
+                    break
+            time.sleep(0.1)
+        else:
+            raise RuntimeError("Typed command did not produce the expected marker and PTY size")
+
+        xdotool("type", "--clearmodifiers", "--delay", "5", "exit 7")
+        xdotool("key", "--clearmodifiers", "Return")
+        find("Exit code: 7")
+        print("PASS: natural shell exit code 7 displayed", flush=True)
+
+
 def main():
+    global pyatspi
+    import pyatspi
+
+    if sys.argv[1:] == ["--provider"]:
+        exercise_provider()
+        return
+    if sys.argv[1:] == ["--check-provider"]:
+        check_restored_provider()
+        return
+    if sys.argv[1:] == ["--open-terminal-interaction"]:
+        click("Terminal")
+        exercise_terminal_interaction()
+        return
+    if sys.argv[1:] == ["--terminal-interaction"]:
+        exercise_terminal_interaction()
+        return
     if sys.argv[1:] == ["--workspace"]:
         exercise_workspace()
         return
@@ -234,10 +450,17 @@ def main():
     find("Search local documents")
     enter("Exact index name", index)
     enter("Search text", "asterquill")
-    click("Find passages")
+    keyboard = os.environ.get("MYGO_XERJ_SEARCH_KEYBOARD") == "1"
+    if keyboard:
+        if not find("Search text").getState().contains(pyatspi.STATE_FOCUSED):
+            raise RuntimeError("Cannot submit with Enter: Search text does not have focus")
+        xdotool("key", "--clearmodifiers", "Return")
+    else:
+        click("Find passages")
     find('"guide.md":1', contains=True)
     find("synthetic runbook verification marker", contains=True)
-    print(f"PASS: installed GTK Search returned the real XERJ excerpt and guide.md:1 from {index}")
+    method = "Enter" if keyboard else "Find passages"
+    print(f"PASS: installed GTK Search ({method}) returned the real XERJ excerpt and guide.md:1 from {index}")
 
 
 if __name__ == "__main__":

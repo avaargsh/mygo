@@ -234,7 +234,8 @@ main() {
 }
 
 linux() {
-	app_dir="$HOME/.local/$name.app"
+	local_dir="$HOME/.local"
+	app_dir="$local_dir/$name.app"
 	bin_dir="$HOME/.local/bin"
 	data_home="${XDG_DATA_HOME:-$HOME/.local/share}"
 	desktop_file="$data_home/applications/$name.desktop"
@@ -256,8 +257,11 @@ linux() {
 	esac
 
 	work="$(mktemp -d)"
-	staging="$HOME/.local/.$name.app.install"
-	trap 'rm -rf "$work" "$staging"' EXIT
+	transaction=
+	old_bundle=
+	installed=
+	registered=
+	trap cleanup_linux_install EXIT
 	trap 'exit 1' HUP INT TERM
 
 	archive="${1:-}"
@@ -298,13 +302,22 @@ linux() {
 	fi
 
 	echo "Installing $app_name in $app_dir"
-	rm -rf "$staging"
-	mkdir -p "$staging"
-	tar -xzf "$archive" -C "$staging"
-	[ -f "$staging/$name" ] && [ -x "$staging/$name" ] || fail "$archive is not $app_name: it holds no $name"
-	# Replace the app as a whole, so that no file of another version stays.
-	rm -rf "$app_dir"
-	mv "$staging" "$app_dir"
+	mkdir -p "$local_dir"
+	transaction="$(mktemp -d "$local_dir/.$name.app.install.XXXXXX")"
+	new_bundle="$transaction/new/$name.app"
+	old_bundle="$transaction/previous/$name.app"
+	mkdir -p "$new_bundle" "$transaction/previous"
+	tar -xzf "$archive" -C "$new_bundle"
+	[ -f "$new_bundle/$name" ] && [ -x "$new_bundle/$name" ] ||
+		fail "$archive is not $app_name: it holds no $name"
+	# Keep the previous bundle on the same filesystem until the new one is in place.
+	if [ -e "$app_dir" ] || [ -L "$app_dir" ]; then
+		mv "$app_dir" "$transaction/previous" || fail "could not move the previous installation"
+	fi
+	# Move to the parent using the final basename. If another install fills
+	# app_dir, mv must not treat that bundle as a directory to move into.
+	move_linux_bundle "$new_bundle" "$local_dir" || fail "could not put the new installation in place"
+	installed=yes
 
 	mkdir -p "$data_home/applications"
 	# Earlier install scripts linked a command named after the app. Links of
@@ -349,6 +362,7 @@ linux() {
 		rm -f "$mime_file"
 	fi
 	update_databases
+	registered=yes
 
 	if [ -n "$run" ]; then
 		echo "Installed $app_name: open it from the applications menu, or run $run"
@@ -361,6 +375,28 @@ linux() {
 		echo "  $(webkit_install_command)" >&2
 	fi
 {{- end}}
+}
+# No-clobber mv can return success without moving the source. Check both
+# the status and the source path; never replace a competing directory.
+move_linux_bundle() {
+	mv -n "$1" "$2" && [ ! -e "$1" ] && [ ! -L "$1" ]
+}
+# Restore after placement failure, or preserve the previous bundle if
+# launcher registration fails after successful placement.
+cleanup_linux_install() {
+	rm -rf "$work"
+	[ -n "$transaction" ] || return 0
+	if [ -z "$registered" ] && { [ -e "$old_bundle" ] || [ -L "$old_bundle" ]; }; then
+		if [ -n "$installed" ]; then
+			echo "install.sh: launcher registration was incomplete; the previous installation is still at $old_bundle" >&2
+			return 0
+		fi
+		if [ -e "$app_dir" ] || [ -L "$app_dir" ] || ! move_linux_bundle "$old_bundle" "$local_dir"; then
+			echo "install.sh: could not restore the previous installation; it is still at $old_bundle" >&2
+			return 0
+		fi
+	fi
+	rm -rf "$transaction"
 }
 {{- if .Updates}}
 
@@ -718,17 +754,44 @@ uninstall() {
 			rm -f "$link"
 		fi
 	done
-	if [ -f "$desktop_file" ] && grep -qF "$app_dir/" "$desktop_file"; then
+	if owns_desktop_entry "$desktop_file"; then
 		rm -f "$desktop_file" "$mime_file"
 	fi
 	for entry in "$data_home"/applications/*.url-handler.desktop; do
-		if [ -f "$entry" ] && grep -qF "$app_dir/" "$entry"; then
+		if owns_desktop_entry "$entry"; then
 			rm -f "$entry"
 		fi
 	done
 	rm -rf "$app_dir"
 	update_databases
 	echo "Uninstalled $app_name. Its settings and data are still in place."
+}
+
+# owns_desktop_entry checks the executable, not references in arguments or comments.
+# Only the main desktop entry may establish ownership. Preserve ambiguous links.
+owns_desktop_entry() {
+	[ -f "$1" ] && [ ! -L "$1" ] || return 1
+	entry_section=legacy
+	entry_seen=0
+	while IFS= read -r line || [ -n "$line" ]; do
+		case "$line" in
+		"[Desktop Entry]")
+			[ "$entry_section" = legacy ] && [ "$entry_seen" = 0 ] || return 1
+			entry_section=main ;;
+		'['*) entry_section=other ;;
+		Exec=*)
+			[ "$entry_section" != other ] || continue
+			[ "$entry_seen" = 0 ] || return 1
+			case "$line" in
+			"Exec=\"$app_dir/$name\"" | "Exec=\"$app_dir/$name\" "*) ;;
+			"Exec=$app_dir/$name" | "Exec=$app_dir/$name "*)
+				case "$app_dir/$name" in *[[:space:]]*) return 1 ;; esac ;;
+			*) return 1 ;;
+			esac
+			entry_seen=1 ;;
+		esac
+	done <"$1"
+	[ "$entry_seen" = 1 ]
 }
 
 # ours tells whether $1 is the link to the app that install.sh makes.
