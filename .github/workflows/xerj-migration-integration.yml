@@ -14,9 +14,9 @@ concurrency:
 
 jobs:
   migration:
-    name: Offline migration package regression
+    name: Offline migration and live XERJ regression
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 50
     env:
       GOTOOLCHAIN: local
     steps:
@@ -53,9 +53,32 @@ jobs:
             | tee "$RUNNER_TEMP/xerj-migration-evidence/migration-tests.jsonl"
       - name: Vet XERJ package
         run: go vet ./plugins/xerj
+      - name: Run pinned XERJ live retrieval and migration
+        id: live_migration
+        timeout-minutes: 20
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/xerj-migration-evidence"
+          mkdir -p "$evidence"
+          work=$(mktemp -d "$RUNNER_TEMP/mygo-xerj-live.XXXXXX")
+          trap 'rm -rf -- "$work"' EXIT
+          old=xerj-1.0.0-rc.103-x86_64-unknown-linux-musl.tar.gz
+          candidate=xerj-1.0.0-rc.105-x86_64-unknown-linux-musl.tar.gz
+          curl -fL --retry 3 --retry-all-errors --retry-delay 3 \
+            --connect-timeout 15 --max-time 180 --retry-max-time 240 \
+            "https://github.com/xerj-org/xerj/releases/download/v1.0.0-rc.103/$old" \
+            -o "$work/$old" 2>&1 | tee "$evidence/live-fixture-download.log"
+          curl -fL --retry 3 --retry-all-errors --retry-delay 3 \
+            --connect-timeout 15 --max-time 180 --retry-max-time 240 \
+            "https://github.com/xerj-org/xerj/releases/download/v1.0.0-rc.105/$candidate" \
+            -o "$work/$candidate" 2>&1 | tee -a "$evidence/live-fixture-download.log"
+          # The existing smoke verifies both archive and executable pins and required test lifecycles.
+          bash plugins/xerj/smoke-retrieval-quality-linux.sh \
+            "$work/$old" "$work/$candidate" 2>&1 | tee "$evidence/xerj-live-smoke.log"
       - name: Record exact evidence provenance
         if: always()
         env:
+          LIVE_MIGRATION_OUTCOME: ${{ steps.live_migration.outcome }}
           EXPECTED_PARENT: 2a455dad4da38062c18b86fb0529a39742e2745f
         run: |
           set -eu
@@ -65,6 +88,7 @@ jobs:
             printf 'candidate_base=%s\nparent=%s\n' "$EXPECTED_PARENT" "$(git rev-parse HEAD^)"
             printf 'tree=%s\n' "$(git rev-parse 'HEAD^{tree}')"
             printf 'run_id=%s\nrun_attempt=%s\nevent=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_EVENT_NAME"
+            printf 'live_migration_step_outcome=%s\n' "$LIVE_MIGRATION_OUTCOME"
             printf 'go=%s\n' "$(go version 2>/dev/null || echo unavailable)"
           } > "$RUNNER_TEMP/xerj-migration-evidence/provenance.txt"
       - uses: actions/upload-artifact@v4
