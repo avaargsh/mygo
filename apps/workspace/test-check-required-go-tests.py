@@ -44,6 +44,23 @@ class RequiredEvidenceTests(unittest.TestCase):
         self.check(events, ok=True, required=[PACKAGE+'::'+TEST, PACKAGE+'::'+CHILD,
                                              other+'::TestOther'])
 
+    def test_cached_required_package_rejected(self):
+        for suffix in ('', '\tcoverage: 100.0% of statements'):
+            with self.subTest(suffix=suffix):
+                cached = dict(event('output'), Output=f'ok  \t{PACKAGE}\t(cached){suffix}\n')
+                self.check(complete()[:-1]+[cached]+complete()[-1:])
+
+    def test_uncached_summary_and_cache_word_in_test_output_allowed(self):
+        output = dict(event('output', TEST), Output='test mentions (cached)\n')
+        summary = dict(event('output'), Output=f'ok  \t{PACKAGE}\t0.001s\n')
+        self.check(complete()[:2]+[output]+complete()[2:-1]+[summary]+complete()[-1:], ok=True)
+
+    def test_cached_unrequired_package_allowed(self):
+        other = 'fixture.example/other'
+        cached = dict(event('output', package=other), Output=f'ok  \t{other}\t(cached)\n')
+        self.check(complete()+[event('start', package=other), cached,
+                               event('pass', package=other)], ok=True)
+
     def test_unrequired_skip_allowed(self):
         events = complete()
         events[1:1] = [event('run', 'TestOptional'), event('skip', 'TestOptional')]

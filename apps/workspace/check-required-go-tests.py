@@ -23,6 +23,12 @@ def main():
                 package, test, action = event.get('Package', ''), event.get('Test', ''), event.get('Action')
                 if package not in packages:
                     continue
+                # Cached Go results replay run/pass events but are not fresh execution.
+                if not test and action == 'output':
+                    fields = event.get('Output', '').split('\t')
+                    if (len(fields) >= 3 and fields[0].strip() == 'ok' and
+                            fields[1] == package and fields[2].strip() == '(cached)'):
+                        raise ValueError('cached test evidence in required package: '+package)
                 key = package+'::'+test
                 if test and action == 'fail':
                     raise ValueError('failed test in required package: '+key)
