@@ -300,6 +300,13 @@ def main() -> None:
         fail("Workspace Gate installed Search must cover exact evidence manual dispatch")
 
     linux = job_block(lines, "linux-amd64")
+    if MIGRATION_BRANCH not in pull_request_branches:
+        fail("Workspace Distribution omits the final evidence PR base")
+    if [line for line in linux if line.startswith("    if:")] != [expected_evidence_gate]:
+        fail("Workspace Distribution must restrict migration-base PRs to the exact same-repository evidence candidate")
+    for path in ("apps/workspace/verify-cloud.sh", "apps/workspace/verify-cloud-test.sh"):
+        if f"      - '{path}'" not in lines:
+            fail(f"Workspace Distribution PR path filter omits {path}")
     real = job_block(lines, "real-model-linux-amd64")
     real_text = "\n".join(real)
     linux_text = "\n".join(linux)
