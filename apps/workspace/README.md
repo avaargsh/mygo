@@ -571,6 +571,11 @@ Go 1.27.4 cloud-host environment, run:
 
     bash apps/workspace/verify-cloud.sh
 
+This refuses tracked or untracked checkout changes and requires the exact Go
+version in go.mod before module or build commands. Ignored build outputs are
+not checked. Run `bash apps/workspace/verify-cloud-test.sh` for isolated
+preflight regression tests; these use a fake Go executable, not the full build.
+
 This records the HEAD and Go version, verifies dependencies, executes
 Workspace tests and Core/system-adapter race tests, runs vet, builds the entire repository
 cross-compiles the system adapter for macOS and Windows, and emits the desktop binary and log in a temporary evidence directory.
@@ -1275,6 +1280,11 @@ Go 1.27.4 cloud-host environment, run:
 
     bash apps/workspace/verify-cloud.sh
 
+This refuses tracked or untracked checkout changes and requires the exact Go
+version in go.mod before module or build commands. Ignored build outputs are
+not checked. Run `bash apps/workspace/verify-cloud-test.sh` for isolated
+preflight regression tests; these use a fake Go executable, not the full build.
+
 This records the HEAD and Go version, verifies dependencies, executes
 Workspace tests and Core/system-adapter race tests, runs vet, builds the entire repository
 cross-compiles the system adapter for macOS and Windows, and emits the desktop binary and log in a temporary evidence directory.
@@ -1874,6 +1884,11 @@ From a clean checkout of the exact PR commit in the already configured
 Go 1.27.4 cloud-host environment, run:
 
     bash apps/workspace/verify-cloud.sh
+
+This refuses tracked or untracked checkout changes and requires the exact Go
+version in go.mod before module or build commands. Ignored build outputs are
+not checked. Run `bash apps/workspace/verify-cloud-test.sh` for isolated
+preflight regression tests; these use a fake Go executable, not the full build.
 
 This records the HEAD and Go version, verifies dependencies, executes
 Workspace tests and Core/system-adapter race tests, runs vet, builds the entire repository

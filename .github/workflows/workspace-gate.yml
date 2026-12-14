@@ -42,6 +42,11 @@ jobs:
             test "$(git rev-parse HEAD^2)" = "$EXPECTED_HEAD"
           fi
           printf 'commit=%s tree=%s\n' "$(git rev-parse HEAD)" "$(git rev-parse 'HEAD^{tree}')"
+      - name: Verify release preflight regression
+        run: |
+          bash -n apps/workspace/verify-cloud.sh
+          bash -n apps/workspace/verify-cloud-test.sh
+          bash apps/workspace/verify-cloud-test.sh
       - name: Test offline Preview artifact verifier
         run: python3 -B apps/workspace/test-verify-preview-artifact.py
       - name: Test Preview producer and verifier contract
