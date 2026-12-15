@@ -44,7 +44,14 @@ func (s *shell) renderSearch(c *ui.Context, snap core.WorkspaceSnapshot, paneID 
 
 func (s *shell) renderSearchContent(c *ui.Context, f *searchSession) {
 	ui.Text(c, "Search local documents").FontSize(fontTitle).Bold()
-	ui.Text(c, "Use an existing XERJ index on this computer. Only the search text is sent to the selected local node.")
+	if f.managed != nil {
+		s.renderManagedSearch(c, f)
+		if f.managed.phase != managedReady {
+			return
+		}
+	} else {
+		ui.Text(c, "Use an existing XERJ index on this computer. Only the search text is sent to the selected local node.")
+	}
 	if f.draining != nil {
 		ui.Text(c, "Canceling search…")
 		return
@@ -54,12 +61,14 @@ func (s *shell) renderSearchContent(c *ui.Context, f *searchSession) {
 		ui.Button(c, "Cancel search").OnClick(f.stop)
 		return
 	}
-	ui.TextInput(c.Key("search-endpoint"), &f.endpoint).Label("Local XERJ endpoint").MaxLength(256)
-	ui.TextInput(c.Key("search-index"), &f.index).Label("Exact index name").Placeholder("Enter the index slug").MaxLength(128)
+	if f.managed == nil {
+		ui.TextInput(c.Key("search-endpoint"), &f.endpoint).Label("Local XERJ endpoint").MaxLength(256)
+		ui.TextInput(c.Key("search-index"), &f.index).Label("Exact index name").Placeholder("Enter the index slug").MaxLength(128)
+	}
 	ui.Row(c).Gap(spaceControl).Children(func() {
 		query := ui.TextInput(c.Key("search-query"), &f.query).Label("Search text").Placeholder("Enter keywords").MaxLength(4096).Grow(1)
 		req := f.request()
-		disabled := req.query == "" || req.index == ""
+		disabled := req.query == "" || (!req.managed && req.index == "")
 		clicked := ui.Button(c, "Find passages").Disabled(disabled).Clicked()
 		if disabled || !(query.Submitted() || clicked) {
 			return
@@ -82,7 +91,11 @@ func (s *shell) renderSearchContent(c *ui.Context, f *searchSession) {
 		ui.Text(c, "No matching passages.")
 		return
 	}
-	ui.Text(c, fmt.Sprintf("%d passages · %s", len(r.hits), r.request.index)).FontSize(fontSmall)
+	label := r.request.index
+	if r.request.managed {
+		label = "managed selection"
+	}
+	ui.Text(c, fmt.Sprintf("%d passages · %s", len(r.hits), label)).FontSize(fontSmall)
 	ui.Column(c).Gap(spaceControl).Children(func() {
 		for i, hit := range r.hits {
 			ui.Column(c.Key(strconv.Itoa(i))).Gap(4).Children(func() {

@@ -1,6 +1,6 @@
 # Optional XERJ local retrieval adapter
 
-This package is a first integration slice for the workspace search feature, not a desktop UI or process supervisor. It adds no dependency to MyGo core. XERJ runs as a separately installed local binary; it is not downloaded or launched by this package.
+This package provides opt-in workspace search, migration verification and an explicit Linux amd64 migration child runtime. It adds no dependency to MyGo core or default desktop search. XERJ remains a separately installed, checksum-pinned local binary; the package never downloads it. Ordinary search connects to an already running endpoint.
 
 ## Local smoke test
 
@@ -488,10 +488,11 @@ The opt-in live rehearsal now records the observed input verification,
 verified clone fingerprints, fresh-prefix reindex intent, observed quality
 and source identity, and post-restart/rollback observations into a private
 temporary attempt journal. It obtains a revalidated review after both
-engines stop and logs only the review and candidate digests. Reports are
-in memory and the temporary journal is test-local; this is not a durable
-report store or a real approval. No cutover is executed. The live wiring
-requires a fresh pinned-engine run before it is accepted as real evidence.
+engines stop. The optional fixture review artifact preserves the exact
+ready journal and all five report byte strings; the verifier requires an
+independently retained review digest. This is historical evidence, not a
+durable production report store, signature or real approval. No production
+cutover is executed.
 
 ### Single-attempt approval consumption and selection record
 
@@ -511,8 +512,9 @@ version-1 encoding; older readers cannot read the new selected record.
 
 The selection records historical intent only. It is not an active engine
 binding, a global approval registry, a signature, reviewer authentication,
-or a reusable authorization to start or switch an engine. Exclusive stable
-roots, journal and parent ownership, independently established shutdown,
+or a reusable authorization to start or switch an engine. The optional
+fixture selection artifact is checked against the previously verified review
+and separate selection digest. Exclusive stable roots, journal and parent ownership, independently established shutdown,
 and external authorization remain mandatory. No atomic cross-process CAS,
 power-loss guarantee, durable report store, actual cutover or rollback
 selection is introduced. Reconcile actual runtime state separately before
@@ -542,7 +544,7 @@ A reopened selection remains historical, never permission to replay an
 external effect. Independently establish shutdown, exclusive stable roots,
 current authorization, actual executable hash and runtime/index observations
 before any future effect. No automatic fallback, filesystem transaction,
-process supervisor or change to the default rc.103 is introduced. Workspace
+process supervision by this descriptor or change to the default rc.103 is introduced. Workspace
 Search still connects to a separately managed local endpoint and exact index.
 
 ### Linux acceptance child identity
@@ -552,13 +554,142 @@ point-in-time Linux /proc observation of the directly spawned child: actual
 running executable SHA-256, exact argv (including bind, port and data-dir),
 and a unique IPv4 127.0.0.1 listener inode held by that process. A foreign
 listener, wildcard conflict or ambiguous listener fails readiness. The
-probe is test-only, Linux IPv4/little-endian for the pinned amd64 rehearsal;
+probe is shared by the disposable harness and the opt-in Linux runtime,
+IPv4/little-endian for the pinned amd64 rehearsal;
 it needs access to its own child's proc files and descriptors. The smoke
 gate also requires the actual child/socket regression and parser regression.
 The regular unit suite runs these tests with a disposable Go test subprocess,
-not an XERJ release. No production process inspection, runtime binding or
-default engine change is introduced. This point-in-time observation does not
+not an XERJ release. The default engine is not changed. This point-in-time observation does not
 authenticate HTTP responses, prove exclusive socket ownership across all
 processes or pin identity across later requests. The isolated same-owner
 harness and actual per-index query, inventory, restart and rollback checks
 remain necessary. The updated pinned XERJ smoke must be executed separately.
+
+### Opt-in guarded migration search session
+
+`PrepareMigrationSearchActivation` is called while the explicitly chosen
+candidate or rollback tree is stopped. It rechecks the terminal selection,
+plan and tree digests through `PrepareMigrationRuntimeTarget`, and captures
+the independently authorized exact index set and bounded text-source SHA-256
+maps. The prepared object is one-shot, including copies; it is not a durable
+lease, proof of boot identity, or permission to launch. The trusted owner
+must independently authorize the action and own stable roots and the node.
+
+After independently launching the intended process, its owner calls
+`Activate` with the numeric loopback endpoint and a live runtime guard.
+The guard must check that exact endpoint, process, binary, arguments/data
+root, listener and liveness. Activation checks current terminal journal,
+guard, exact scoped catalog, all approved source bytes (including one full multiline section with a line
+range derived from its verified bytes), catalog again and
+guard/journal again. Only then does it publish a private in-memory Manager
+binding. The Manager's mutation methods, endpoint and index choice are not
+exposed via the returned WorkspaceSearchService. No raw search query can
+change the selected index.
+
+Every read verifies the live guard and historical terminal record before
+and after retrieval. An identity failure discards all hits and permanently
+fences the session; there is no automatic fallback, retry or durable
+reactivation. Close also fences and cancels outstanding reads. Cancellation alone does
+not revoke a still-valid session. The owner must close on source or
+authorization changes and before changing/stopping the node. This is a
+bounded point-in-time check, not a supervisor, authenticated HTTP channel,
+atomic filesystem/process transaction, authorization service or protection
+against a malicious owner/guard. Manual activation remains available to trusted owners. The default Workspace desktop Search still uses its manual endpoint/index
+path; the managed lifecycle is explicitly opt-in.
+
+### Opt-in owned Linux migration runtime
+
+On Linux amd64, trusted code can invoke
+`StartMigrationSearchRuntime(lifetime, activation, absoluteBinaryPath)`
+off the UI thread. It consumes the same one-shot preparation **before any
+launch**, obtains nonblocking advisory directory locks on the retained
+baseline and the chosen root, rechecks the terminal journal, plan and
+stopped-tree digests, and verifies the pinned executable. The baseline lock
+prevents cooperating launches of the two choices at the same time. These
+are advisory locks on local directory inodes, not proofs that arbitrary
+external processes are stopped; exclusive stable roots and executable and
+independent authorization remain caller obligations.
+
+The runtime owns a direct child with fixed numeric IPv4 loopback arguments,
+the explicit data directory, isolated temporary HOME/XDG configuration and
+a restricted environment. Both pinned versions bind three consecutive ports
+(ES-compatible API, native REST, gRPC). Before launch, it probes and releases
+the full loopback block, trying at most 40 candidate bases. The bind/start
+race remains; actual listener identity must still be proved before traffic.
+It never uses auto-port (which can also select another data directory),
+retries an already started child, or accepts an external endpoint. It checks
+child starttime, network namespace, running binary SHA-256, exact argv,
+baseline and selected root inodes, inherited lock descriptors, the crash fence record, loopback listener ownership and liveness before
+readiness HTTP and on both sides of each guarded query. The initial ephemeral
+port reservation is not an atomic bind handoff: collision/identity failure
+cannot publish a search session. Catalog and approved text verification
+still gate publication. No HTTP proxy or redirect is followed.
+
+`Service()` exposes only the private guarded query route. `Close()` fences
+and cancels reads before signaling the child, then waits for reaping and
+private configuration/lock cleanup. `Done()` closes after cleanup; lifetime
+cancellation, unexpected child exit or session revocation also starts
+teardown. One goroutine owns Wait. Graceful SIGTERM is bounded, followed by
+kill/reap on timeout; abnormal exit or cleanup errors are reported by Close,
+not silently acknowledged as a clean owner shutdown. Cleanup never deletes
+the selected data directory. No restart, automatic fallback, destructive
+rollback or durable activation. This is a cooperative one-child lifecycle,
+not process-tree isolation, authenticated transport or a deployment supervisor. Local clients outside this trusted
+owner can access an insecure loopback service; do not run it in a hostile
+multi-user environment. No production approval or default desktop UI path
+is changed. The caller must close and drain it as part of app shutdown;
+the runtime itself does not depend on native UI. Workspace now offers an explicit
+Linux preview through its process-local configuration flag, and requests
+revocation on workspace switch/close and drains at final quit. The default
+manual Search path remains unchanged. See the Workspace guide.
+
+#### Abrupt owner exit and explicit cold recovery (Linux amd64)
+
+Before executing the pinned child, the owner creates a private, exclusive
+`.mygo-xerj-fence-<baseline-path digest>` directory alongside the canonical
+baseline (outside the four fingerprinted roots and journal). It syncs the
+parent, canonical record and fence directory; the child uses its private
+`work` subdirectory as HOME/XDG. Both directory locks are inherited by the
+child as file descriptors 3 and 4. Linux `Pdeathsig=SIGKILL` is tied to the
+creating OS thread, so a dedicated locked Go thread starts and waits for the
+child. These are additional safeguards for the pinned direct child, not a
+security boundary against hostile programs or proof that descendants or
+unrelated engines have stopped.
+
+A normal requested, successful reaping and cleanup removes the marker.
+Unexpected child exit, forced termination or abrupt owner death leaves it.
+Even partial/unreadable markers block both candidate and rollback; no
+automatic clearing, restart, process adoption or PID-based signaling.
+Any new activation rechecks under both locks. A historical selection receipt
+alone is not a launch authorization.
+
+To reconcile, the independently authorized offline operator must prove all
+former engines are stopped, retain the stable canonical root directories
+and restore the **exact approved cold tree contents in the original selected
+directory inode**. Do not replace the directory itself. Call
+`OpenSelectedMigrationJournal` and
+`RecoverMigrationRuntimeFence(ctx, identity, plan, selectionSHA256, originalChoice)`.
+It acquires both locks, verifies the original receipt, choice, plan, root
+inodes and cold fingerprints, and removes only the recognized private fence
+and work directory. This call does not restore data, change the journal,
+start an engine or authorize a new activation. Missing, malformed, mismatched
+or ambiguous fences are rejected; partial markers without a complete trusted
+record require separate offline investigation. Do not delete a fence merely
+to unblock startup. Filesystem/mount substitution by the same user, arbitrary
+process trees and filesystem/power-loss durability have not been qualified.
+
+The pinned Linux acceptance uses the actual runtime API for candidate and
+independent rollback: six exact ordered queries each, parallel launch
+rejection, lifetime cancellation, failed real catalog activation cleanup,
+and unexpected exit fencing without another query. The real parent-SIGKILL
+fixture observes the adopted XERJ child's SIGKILL wait status, blocks the
+opposite launch and incorrect recovery, rejects dirty cold bytes, restores
+the disposable original directory in place, invokes the actual Workspace
+headless recovery command, and then explicitly launches again. The smoke
+requires the command-level rejection and success evidence: wrong workspace,
+choice, receipt, active lock, dirty tree and repeat all refuse; the exact
+restored cold tree succeeds with no launch. A separate synthetic cold-marker
+fixture exercises the same command even when the configured engine binary
+does not exist. Historical journal, retained baseline and corpus are unchanged. The regular suite additionally
+checks pre-launch rejection, shared replay consumption, lock release,
+process-start parsing, catalog, source, identity and active-read cancellation.
