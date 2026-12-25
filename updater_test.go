@@ -4,6 +4,7 @@ package mygo
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/ed25519"
 	"crypto/sha256"
@@ -743,5 +744,58 @@ func TestUpdateCheckRedirect(t *testing.T) {
 	}
 	if n := asked.Load(); n != 1 {
 		t.Errorf("asked %d times", n)
+	}
+}
+
+// A valid release signature is necessary but not sufficient: an invalid
+// archive envelope must never replace the installed executable/resources.
+func TestUpdaterRejectsInvalidSignedEnvelope(t *testing.T) {
+	src := t.TempDir()
+	app := src
+	entries := []string{"main"}
+	if runtime.GOOS == "darwin" {
+		app = filepath.Join(src, "Test.app")
+		entries = []string{"Test.app"}
+		if err := os.MkdirAll(app, 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(app, "main"), []byte("v2"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	var b bytes.Buffer
+	if err := update.WriteArchive(&b, src, entries); err != nil {
+		t.Fatal(err)
+	}
+	good := b.Bytes()
+	corrupt := bytes.Clone(good)
+	corrupt[len(corrupt)-8] ^= 1
+	var empty bytes.Buffer
+	z := gzip.NewWriter(&empty)
+	if err := z.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for name, payload := range map[string][]byte{
+		"crc": corrupt, "empty-member": append(bytes.Clone(good), empty.Bytes()...),
+	} {
+		t.Run(name, func(t *testing.T) {
+			pub, priv, err := ed25519.GenerateKey(nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			sum := sha256.Sum256(payload)
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write(payload) }))
+			defer srv.Close()
+			m := update.Manifest{Version: "1.2.0", URL: srv.URL, Size: int64(len(payload)), Signature: update.Sign(priv, sum[:])}
+			target, main := installedApp(t)
+			err = installUpdate(context.Background(), httpGet, m, base64.StdEncoding.EncodeToString(pub), "1.0.0", target, nil)
+			got, readErr := os.ReadFile(main)
+			if err == nil || readErr != nil || string(got) != "v1" {
+				t.Fatalf("installation=%v old executable=%q read=%v", err, got, readErr)
+			}
+			if got, err := os.ReadFile(filepath.Join(target, "resource")); err != nil || string(got) != "unchanged" {
+				t.Fatalf("original resources changed: %q %v", got, err)
+			}
+		})
 	}
 }
