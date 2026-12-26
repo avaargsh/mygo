@@ -310,6 +310,19 @@ linux() {
 	tar -xzf "$archive" -C "$new_bundle"
 	[ -f "$new_bundle/$name" ] && [ -x "$new_bundle/$name" ] ||
 		fail "$archive is not $app_name: it holds no $name"
+	# Refuse a conflicting launcher before moving the working installation.
+	# The ownership test already used by uninstall also rejects symbolic links
+	# and ambiguous desktop entries, so registration cannot clobber user files.
+	if [ -f "$new_bundle/$name.desktop" ] && { [ -e "$desktop_file" ] || [ -L "$desktop_file" ]; } && ! owns_desktop_entry "$desktop_file"; then
+		fail "$desktop_file is not $app_name's; move the conflicting launcher before installing"
+	fi
+	# A matching MIME file from the previous bundle is ours. An unrelated
+	# file (including a link) is not ours merely because its name matches.
+	mime_owned=
+	if owns_mime_file; then mime_owned=yes; fi
+	if [ -f "$new_bundle/$name.xml" ] && { [ -e "$mime_file" ] || [ -L "$mime_file" ]; } && [ -z "$mime_owned" ]; then
+		fail "$mime_file is not $app_name's; move the conflicting MIME package before installing"
+	fi
 	# Keep the previous bundle on the same filesystem until the new one is in place.
 	if [ -e "$app_dir" ] || [ -L "$app_dir" ]; then
 		mv "$app_dir" "$transaction/previous" || fail "could not move the previous installation"
@@ -358,7 +371,7 @@ linux() {
 	if [ -f "$app_dir/$name.xml" ]; then
 		mkdir -p "$data_home/mime/packages"
 		cp "$app_dir/$name.xml" "$mime_file"
-	else
+	elif [ -n "$mime_owned" ]; then
 		rm -f "$mime_file"
 	fi
 	update_databases
@@ -755,7 +768,8 @@ uninstall() {
 		fi
 	done
 	if owns_desktop_entry "$desktop_file"; then
-		rm -f "$desktop_file" "$mime_file"
+		rm -f "$desktop_file"
+		if owns_mime_file; then rm -f "$mime_file"; fi
 	fi
 	for entry in "$data_home"/applications/*.url-handler.desktop; do
 		if owns_desktop_entry "$entry"; then
@@ -765,6 +779,13 @@ uninstall() {
 	rm -rf "$app_dir"
 	update_databases
 	echo "Uninstalled $app_name. Its settings and data are still in place."
+}
+
+# Only an unchanged regular MIME package from the installed bundle is ours.
+owns_mime_file() {
+	[ -f "$mime_file" ] && [ ! -L "$mime_file" ] &&
+		[ -f "$app_dir/$name.xml" ] && [ ! -L "$app_dir/$name.xml" ] &&
+		cmp -s "$mime_file" "$app_dir/$name.xml"
 }
 
 # owns_desktop_entry checks the executable, not references in arguments or comments.
