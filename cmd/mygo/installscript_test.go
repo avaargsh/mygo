@@ -126,7 +126,11 @@ func TestInstallScript(t *testing.T) {
 		}
 		// Updates register the entry again as install.sh does.
 		os.WriteFile(filepath.Join(home, ".local", "share", "applications", "my-app.desktop"), append(entry, "X-Stale=true\n"...), 0o644)
-		if err := update.RefreshDesktopEntry(appDir, "my-app"); err != nil {
+		refresh, err := update.PrepareDesktopRefresh(appDir, "my-app")
+		if err != nil || refresh == nil {
+			t.Fatalf("capture desktop registration: %v", err)
+		}
+		if err := refresh(); err != nil {
 			t.Fatal(err)
 		}
 		if again, _ := os.ReadFile(filepath.Join(home, ".local", "share", "applications", "my-app.desktop")); string(again) != string(entry) {

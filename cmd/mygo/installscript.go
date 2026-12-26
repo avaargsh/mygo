@@ -19,7 +19,7 @@ import (
 // the app can update itself, with the commands of linux.command in
 // ~/.local/bin (never over a file it did not make), and
 // registers its desktop entry and file types (writeLinuxDesktop) with the
-// paths of the install, as updates do again (update.RefreshDesktopEntry).
+// paths of the install, as updates do again (update.PrepareDesktopRefresh).
 // It warns when WebKitGTK is missing, with the command that installs it,
 // unless the app shows no web page (linux.webview false). It installs the
 // archive it is given, else the one of its version next to it, else, with
