@@ -16,10 +16,12 @@ type searchSession struct {
 	pending                <-chan searchResult
 	draining               <-chan searchResult
 	result                 *searchResult
+	managed                *managedSearch
 }
 
 type searchRequest struct {
 	endpoint, index, query string
+	managed                bool
 }
 
 type searchResult struct {
@@ -29,11 +31,18 @@ type searchResult struct {
 }
 
 func (f *searchSession) request() searchRequest {
-	return searchRequest{strings.TrimSpace(f.endpoint), strings.TrimSpace(f.index), strings.TrimSpace(f.query)}
+	if f.managed != nil {
+		return searchRequest{query: strings.TrimSpace(f.query), managed: true}
+	}
+	return searchRequest{endpoint: strings.TrimSpace(f.endpoint), index: strings.TrimSpace(f.index), query: strings.TrimSpace(f.query)}
 }
 
 func (f *searchSession) start(wake func()) {
+	f.collectManaged()
 	f.collectDrain()
+	if f.managed != nil && f.managed.phase != managedReady {
+		return
+	}
 	if f.pending != nil || f.draining != nil {
 		return
 	}
@@ -43,17 +52,26 @@ func (f *searchSession) start(wake func()) {
 		f.result = &searchResult{request: req, err: fmt.Errorf("enter a query of at most 4096 bytes")}
 		return
 	}
-	client, err := xerj.New(req.endpoint, req.index)
-	if err != nil {
-		f.result = &searchResult{request: req, err: err}
-		return
+	var run func(context.Context) ([]xerj.Hit, error)
+	if f.managed != nil {
+		search := f.managed.run.search
+		run = func(ctx context.Context) ([]xerj.Hit, error) { return managedSearchResult(search(ctx, req.query, 10)) }
+	} else {
+		client, err := xerj.New(req.endpoint, req.index)
+		if err != nil {
+			f.result = &searchResult{request: req, err: err}
+			return
+		}
+		run = func(ctx context.Context) ([]xerj.Hit, error) {
+			defer client.CloseIdleConnections()
+			return client.Search(ctx, req.query, 10)
+		}
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan searchResult, 1)
 	f.cancel, f.pending = cancel, done
 	go func() {
-		hits, err := client.Search(ctx, req.query, 10)
-		client.CloseIdleConnections()
+		hits, err := run(ctx)
 		// Completion is sent only after HTTP cleanup, including cancellation.
 		done <- searchResult{request: req, hits: hits, err: err}
 		close(done)
@@ -74,6 +92,7 @@ func (f *searchSession) collectDrain() {
 }
 
 func (f *searchSession) collect() {
+	f.collectManaged()
 	f.collectDrain()
 	select {
 	case result := <-f.pending:

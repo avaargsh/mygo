@@ -7,6 +7,7 @@ import (
 	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/base64"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -185,5 +186,61 @@ func TestExtractArchiveLimit(t *testing.T) {
 	}
 	if err := ExtractArchive(writeTestArchive(t, [3]string{"file", "a", "123456"}, [3]string{"file", "b", "12345"}), t.TempDir()); err == nil {
 		t.Fatal("over the limit, unpacked")
+	}
+}
+
+// Reaching tar EOF does not verify the enclosing gzip member. The canonical
+// writer emits exactly one member and no trailing payload.
+func TestExtractArchiveEnvelope(t *testing.T) {
+	good := bytes.Clone(writeTestArchive(t, [3]string{"file", "main", "v2"}).Bytes())
+	corrupt := bytes.Clone(good)
+	corrupt[len(corrupt)-8] ^= 1
+	truncated := bytes.Clone(good[:len(good)-4])
+	var extra, empty bytes.Buffer
+	for dst, data := range map[*bytes.Buffer]string{&extra: "unexpected tail", &empty: ""} {
+		z := gzip.NewWriter(dst)
+		if _, err := z.Write([]byte(data)); err != nil {
+			t.Fatal(err)
+		}
+		if err := z.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gz, err := gzip.NewReader(bytes.NewReader(good))
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := io.ReadAll(gz)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gz.Close()
+	var trailing bytes.Buffer
+	z := gzip.NewWriter(&trailing)
+	if _, err := z.Write(append(raw, 'x')); err != nil {
+		t.Fatal(err)
+	}
+	if err := z.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name  string
+		data  []byte
+		valid bool
+	}{
+		{"valid", good, true},
+		{"crc", corrupt, false},
+		{"truncated", truncated, false},
+		{"extra-member", append(bytes.Clone(good), extra.Bytes()...), false},
+		{"empty-member", append(bytes.Clone(good), empty.Bytes()...), false},
+		{"trailing-byte", append(bytes.Clone(good), 0), false},
+		{"extra-tar-data", trailing.Bytes(), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := ExtractArchive(bytes.NewReader(tc.data), t.TempDir())
+			if (err == nil) != tc.valid {
+				t.Fatalf("valid=%v, extraction error=%v", tc.valid, err)
+			}
+		})
 	}
 }

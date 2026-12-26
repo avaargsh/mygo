@@ -1,12 +1,17 @@
 #!/usr/bin/env bash
 # CI acceptance only: exercise a local build in a disposable HOME.
 set -euo pipefail
-if [[ $# -lt 1 || $# -gt 2 || ( $# == 2 && $2 != --deb-installed && $2 != --verify-deb ) ]]; then
-  echo 'Usage: smoke-install-linux.sh DIST_DIRECTORY [--deb-installed | --verify-deb]' >&2
+if [[ $# -lt 1 || $# -gt 2 || ( $# == 2 && $2 != --deb-installed && $2 != --verify-deb && $2 != --headless-recovery ) ]]; then
+  echo 'Usage: smoke-install-linux.sh DIST_DIRECTORY [--deb-installed | --verify-deb | --headless-recovery]' >&2
   exit 2
 fi
 dist=$(cd "$1" && pwd -P)
 mode=${2:-}
+recovery_test=${MYGO_WORKSPACE_RECOVERY_TEST_BINARY:-}
+if [[ "$mode" == --headless-recovery && -z "$recovery_test" ]]; then
+  echo 'FAIL: headless recovery requires MYGO_WORKSPACE_RECOVERY_TEST_BINARY' >&2
+  exit 1
+fi
 probe=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/probe-installed-search-linux.py
 work=$(mktemp -d)
 pid=''
@@ -80,17 +85,73 @@ if ! [[ -x "$launcher" && -L "$launcher" ]] ||
   echo 'FAIL: installed launcher does not resolve to the candidate executable' >&2
   exit 1
 fi
-for payload in mygo-workspace libghostty-vt.so; do
+for payload in mygo-workspace libghostty-vt.so .mygo-files copyright; do
   if ! [[ -f "$app/$payload" && ! -L "$app/$payload" ]] ||
      ! tar -xOzf "$archive" "$payload" | cmp - "$app/$payload"; then
     echo "FAIL: installed $payload does not match the checksummed archive" >&2
     exit 1
   fi
 done
-test -s "$installed_notice"
-tar -xOzf "$archive" copyright | cmp - "$installed_notice"
-test -s "$desktop"
+if ! [[ -f "$installed_notice" && ! -L "$installed_notice" && -s "$installed_notice" ]] ||
+   ! tar -xOzf "$archive" copyright | cmp - "$installed_notice"; then
+  echo 'FAIL: installed notice does not match the checksummed archive' >&2
+  exit 1
+fi
+# The application menu can bypass the CLI symlink. Bind its actual entry to
+# the same executable and verify the complete entry, not merely its presence.
+if [[ "$mode" == --deb-installed ]]; then
+  dpkg-deb --fsys-tarfile mygo-workspace_0.1.0_amd64.deb |
+    tar -xOf - ./usr/share/applications/mygo-workspace.desktop >"$work/expected.desktop"
+  expected_exec="Exec=$app/mygo-workspace"
+else
+  tar -xOzf "$archive" mygo-workspace.desktop |
+    awk -v entry="Exec=\"$app/mygo-workspace\"" '$0 == "Exec=mygo-workspace" { $0=entry } { print }' >"$work/expected.desktop"
+  expected_exec="Exec=\"$app/mygo-workspace\""
+fi
+if ! [[ -f "$desktop" && ! -L "$desktop" ]] ||
+   [[ "$(grep -c '^Exec=' "$desktop" || true)" != 1 ]] ||
+   ! grep -Fxq "$expected_exec" "$desktop" ||
+   ! cmp "$work/expected.desktop" "$desktop"; then
+  echo 'FAIL: installed desktop entry does not match the candidate or executable' >&2
+  exit 1
+fi
+echo 'PASS: installed desktop entry and update inventory match candidate payload'
 echo 'PASS: installed launcher, executable, library and notice match candidate payload'
+# Use the actual installed launcher, not a separate developer build. The
+# fixture never needs DISPLAY or an engine and writes only disposable roots.
+# Explicit evidence is required: a skipped Go test can otherwise exit zero.
+if [[ -n "$recovery_test" ]]; then
+  if ! [[ "$recovery_test" = /* && -f "$recovery_test" && -x "$recovery_test" && ! -L "$recovery_test" ]]; then
+    echo 'FAIL: recovery fixture must be an absolute executable regular file' >&2
+    exit 1
+  fi
+  MYGO_XERJ_WORKSPACE_BINARY="$launcher" timeout 60s "$recovery_test" \
+    -test.run '^TestWorkspaceRecoveryCommandColdFixture$' -test.v -test.count=1 -test.timeout=45s | tee "$work/recovery.log"
+  if ! grep -Eq '^--- PASS: TestWorkspaceRecoveryCommandColdFixture \([0-9.]+s\)$' "$work/recovery.log" ||
+     ! grep -Fq 'headless Workspace recovery cold fixture: 6 refusals, exact reconciliation, historical bytes and cold roots unchanged' "$work/recovery.log"; then
+    echo 'FAIL: installed recovery fixture did not provide required success evidence' >&2
+    exit 1
+  fi
+  echo 'PASS: installed launcher cold recovery command verified'
+fi
+uninstall_user_app() {
+  mkdir -p "$XDG_CONFIG_HOME/MyGoWorkspace"
+  printf 'retained data\n' > "$XDG_CONFIG_HOME/MyGoWorkspace/acceptance-marker"
+  sh ./install.sh --uninstall
+  for installed in "$launcher" "$app" "$desktop"; do
+    if [[ -e "$installed" || -L "$installed" ]]; then
+      echo "FAIL: uninstall left $installed" >&2
+      return 1
+    fi
+  done
+  grep -Fx 'retained data' "$XDG_CONFIG_HOME/MyGoWorkspace/acceptance-marker"
+}
+if [[ "$mode" == --headless-recovery ]]; then
+  uninstall_user_app
+  echo 'PASS: headless installed recovery, uninstall and data preservation'
+  exit 0
+fi
+
 start_app() {
   "$launcher" >>"$work/app.log" 2>&1 &
   pid=$!
@@ -255,9 +316,5 @@ if [[ "$mode" == --deb-installed ]]; then
   echo 'PASS: apt-installed app startup and installed copyright'
   exit 0
 fi
-printf 'retained data\n' > "$XDG_CONFIG_HOME/MyGoWorkspace/acceptance-marker"
-sh ./install.sh --uninstall
-test ! -e "$launcher"
-test ! -L "$launcher"
-grep -Fx 'retained data' "$XDG_CONFIG_HOME/MyGoWorkspace/acceptance-marker"
+uninstall_user_app
 echo 'PASS: user install, visible startup, uninstall, data preservation'

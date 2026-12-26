@@ -4,6 +4,7 @@ package mygo
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/ed25519"
 	"crypto/sha256"
@@ -743,5 +744,181 @@ func TestUpdateCheckRedirect(t *testing.T) {
 	}
 	if n := asked.Load(); n != 1 {
 		t.Errorf("asked %d times", n)
+	}
+}
+
+// A valid release signature is necessary but not sufficient: an invalid
+// archive envelope must never replace the installed executable/resources.
+func TestUpdaterRejectsInvalidSignedEnvelope(t *testing.T) {
+	src := t.TempDir()
+	app := src
+	entries := []string{"main"}
+	if runtime.GOOS == "darwin" {
+		app = filepath.Join(src, "Test.app")
+		entries = []string{"Test.app"}
+		if err := os.MkdirAll(app, 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(app, "main"), []byte("v2"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	var b bytes.Buffer
+	if err := update.WriteArchive(&b, src, entries); err != nil {
+		t.Fatal(err)
+	}
+	good := b.Bytes()
+	corrupt := bytes.Clone(good)
+	corrupt[len(corrupt)-8] ^= 1
+	var empty bytes.Buffer
+	z := gzip.NewWriter(&empty)
+	if err := z.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for name, payload := range map[string][]byte{
+		"crc": corrupt, "empty-member": append(bytes.Clone(good), empty.Bytes()...),
+	} {
+		t.Run(name, func(t *testing.T) {
+			pub, priv, err := ed25519.GenerateKey(nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			sum := sha256.Sum256(payload)
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write(payload) }))
+			defer srv.Close()
+			m := update.Manifest{Version: "1.2.0", URL: srv.URL, Size: int64(len(payload)), Signature: update.Sign(priv, sum[:])}
+			target, main := installedApp(t)
+			err = installUpdate(context.Background(), httpGet, m, base64.StdEncoding.EncodeToString(pub), "1.0.0", target, nil)
+			got, readErr := os.ReadFile(main)
+			if err == nil || readErr != nil || string(got) != "v1" {
+				t.Fatalf("installation=%v old executable=%q read=%v", err, got, readErr)
+			}
+			if got, err := os.ReadFile(filepath.Join(target, "resource")); err != nil || string(got) != "unchanged" {
+				t.Fatalf("original resources changed: %q %v", got, err)
+			}
+		})
+	}
+}
+
+// Exercise the signed HTTP installer and its pre-update registration snapshot,
+// without launching a desktop or accessing the user's real XDG directories.
+func TestUpdaterDesktopRegistration(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux registration")
+	}
+	for _, kind := range []string{"owned-change", "owned-removal", "unrelated-replacement", "unrelated-removal", "changed-during-download", "bad-signature"} {
+		t.Run(kind, func(t *testing.T) {
+			target, data, source := t.TempDir(), t.TempDir(), t.TempDir()
+			t.Setenv("XDG_DATA_HOME", data)
+			t.Setenv("HOME", t.TempDir())
+			t.Setenv("APPIMAGE", "")
+			name := "my-app"
+			exe := filepath.Join(target, name)
+			oldStart := startExe
+			startExe = exe
+			t.Cleanup(func() { startExe = oldStart })
+			desktop := filepath.Join(data, "applications", name+".desktop")
+			mime := filepath.Join(data, "mime", "packages", name+".xml")
+			write := func(path, text string) {
+				t.Helper()
+				if e := os.MkdirAll(filepath.Dir(path), 0755); e != nil {
+					t.Fatal(e)
+				}
+				if e := os.WriteFile(path, []byte(text), 0755); e != nil {
+					t.Fatal(e)
+				}
+			}
+			read := func(path string) string {
+				t.Helper()
+				b, e := os.ReadFile(path)
+				if e != nil {
+					t.Fatal(e)
+				}
+				return string(b)
+			}
+			oldEntry := "[Desktop Entry]\nName=Old\nExec=\"" + exe + "\"\n"
+			newEntry := "[Desktop Entry]\nName=New\nExec=my-app\n"
+			newRegistered := "[Desktop Entry]\nName=New\nExec=\"" + exe + "\"\n"
+			write(exe, "old")
+			write(filepath.Join(target, name+".desktop"), "[Desktop Entry]\nName=Old\nExec=my-app\n")
+			write(filepath.Join(target, name+".xml"), "<old/>")
+			write(desktop, oldEntry)
+			write(mime, "<old/>")
+			if err := update.WriteFileList(target, []string{name, name + ".desktop", name + ".xml"}); err != nil {
+				t.Fatal(err)
+			}
+			if strings.HasPrefix(kind, "unrelated-") {
+				write(mime, "<external/>")
+			}
+			write(filepath.Join(source, name), "new")
+			write(filepath.Join(source, name+".desktop"), newEntry)
+			entries := []string{name, name + ".desktop"}
+			if !strings.HasSuffix(kind, "-removal") {
+				entries = append(entries, name+".xml")
+				write(filepath.Join(source, name+".xml"), "<new/>")
+			}
+			var archive bytes.Buffer
+			if e := update.WriteArchive(&archive, source, entries); e != nil {
+				t.Fatal(e)
+			}
+			pub, priv, _ := ed25519.GenerateKey(nil)
+			sum := sha256.Sum256(archive.Bytes())
+			sig := update.Sign(priv, sum[:])
+			if kind == "bad-signature" {
+				sig = base64.StdEncoding.EncodeToString(make([]byte, 64))
+			}
+			var calls atomic.Int32
+			changed := "[Desktop Entry]\nName=External\nExec=/other/my-app\n"
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				if kind == "changed-during-download" {
+					if e := os.WriteFile(desktop, []byte(changed), 0644); e != nil {
+						http.Error(w, "fixture failed", 500)
+						return
+					}
+				}
+				w.Write(archive.Bytes())
+			}))
+			defer srv.Close()
+			up := &Update{Version: "2", manifest: update.Manifest{Version: "2", URL: srv.URL, Size: int64(archive.Len()), Signature: sig}, key: base64.StdEncoding.EncodeToString(pub), current: "1"}
+			err := up.Install(context.Background(), nil)
+			if calls.Load() != 1 {
+				t.Fatalf("HTTP download calls=%d", calls.Load())
+			}
+			if kind == "bad-signature" {
+				if err == nil || read(exe) != "old" || read(desktop) != oldEntry || read(mime) != "<old/>" {
+					t.Fatalf("invalid signature changed installation: %v", err)
+				}
+				return
+			}
+			if err != nil || read(exe) != "new" {
+				t.Fatalf("signed install: %v", err)
+			}
+			switch kind {
+			case "owned-change":
+				if read(desktop) != newRegistered || read(mime) != "<new/>" {
+					t.Fatal("owned registration was not updated")
+				}
+			case "owned-removal":
+				if read(desktop) != newRegistered {
+					t.Fatal("owned launcher was not updated")
+				}
+				if _, e := os.Lstat(mime); !os.IsNotExist(e) {
+					t.Fatalf("owned MIME survived: %v", e)
+				}
+			case "unrelated-replacement":
+				if read(desktop) != oldEntry || read(mime) != "<external/>" {
+					t.Fatal("collision overwritten")
+				}
+			case "unrelated-removal":
+				if read(desktop) != newRegistered || read(mime) != "<external/>" {
+					t.Fatal("unowned MIME removed")
+				}
+			case "changed-during-download":
+				if read(desktop) != changed || read(mime) != "<old/>" {
+					t.Fatal("new external registration overwritten")
+				}
+			}
+		})
 	}
 }

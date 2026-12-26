@@ -1,14 +1,19 @@
 package xerj
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
+	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -154,7 +159,7 @@ func TestRetrievalMigrationLive(t *testing.T) {
 	}
 	record(MigrationQualityVerified, struct {
 		Candidate migrationQualityEvidence
-		Baseline map[string]migrationSourceIdentity
+		Baseline  map[string]migrationSourceIdentity
 	}{migrationQualityEvidence{Bigram: fresh.bigram, Queries: fresh.queries, LongRank: fresh.longRank, LongHits: len(fresh.longHits), Sources: fresh.sources}, baseline.sources}, "")
 	if again := observeMigration(t, candidate, "rc105-legacy-after-rebuild", legacyPrefix, legacyIndex, legacyLong); !reflect.DeepEqual(reingested, again) {
 		t.Fatal("new generation changed legacy query results")
@@ -176,8 +181,15 @@ func TestRetrievalMigrationLive(t *testing.T) {
 
 	// Roll back by restoring a separate copy of the retained old snapshot,
 	// not by starting the older executable against rc.105-written data.
-	copyMigrationSnapshot(t, oldData, rollbackData, snapshotSHA)
-	rollback := startQualityNode(t, "103", oldBinary, qualityRC103SHA, rollbackRoot)
+	// Exercise restoration in a separate disposable clone. Running an
+	// engine can mutate its data; keep the plan's rollback root cold.
+	restoreRoot := t.TempDir()
+	restoreData := filepath.Join(restoreRoot, "data")
+	if err := os.Mkdir(restoreData, 0700); err != nil {
+		t.Fatal(err)
+	}
+	copyMigrationSnapshot(t, oldData, restoreData, snapshotSHA)
+	rollback := startQualityNode(t, "103", oldBinary, qualityRC103SHA, restoreRoot)
 	restored := observeMigration(t, rollback, "rc103-restored-snapshot", legacyPrefix, legacyIndex, legacyLong)
 	if !reflect.DeepEqual(baseline, restored) {
 		t.Fatal("restored snapshot did not reproduce baseline search results")
@@ -186,11 +198,12 @@ func TestRetrievalMigrationLive(t *testing.T) {
 	if got := migrationTreeSHA(t, oldData); got != snapshotSHA {
 		t.Fatal("rollback modified retained rc.103 snapshot")
 	}
+	copyMigrationSnapshot(t, oldData, rollbackData, snapshotSHA)
 	candidateSHA := migrationTreeSHA(t, candidateData)
 	record(MigrationReadyForApproval, struct {
-		RestartMatched, RollbackMatched bool
-		BaselineSHA256, CorpusSHA256 string
-	}{true, true, migrationTreeSHA(t, oldData), migrationTreeSHA(t, corpus)}, candidateSHA)
+		RestartMatched, RollbackMatched              bool
+		BaselineSHA256, CorpusSHA256, RollbackSHA256 string
+	}{true, true, migrationTreeSHA(t, oldData), migrationTreeSHA(t, corpus), migrationTreeSHA(t, rollbackData)}, candidateSHA)
 	review, err := journal.PrepareRevalidatedMigrationReview(context.Background(), id, 6, inputs.Plan, reports)
 	if err != nil {
 		t.Fatal(err)
@@ -198,8 +211,423 @@ func TestRetrievalMigrationLive(t *testing.T) {
 	if review.CandidateSHA256 != candidateSHA {
 		t.Fatal("review candidate identity mismatch")
 	}
+	// Preserve the exact revision-6 bytes before consuming a synthetic
+	// approval in this rehearsal. The archive is never an approval token.
+	journalRaw, err := readMigrationJournalFile(journal.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bundle, err := MarshalMigrationReviewBundle(journalRaw, reports, review.ReviewSHA256)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := VerifyMigrationReviewBundle(bundle, review.ReviewSHA256); err != nil || got != review {
+		t.Fatalf("archived review mismatch: %+v %v", got, err)
+	}
+	selectionRaw, receipt := exerciseLiveMigrationSelection(t, journal, inputs, id, reports, review, baseline, fresh)
+	writeMigrationFixtureArtifact(t, "MYGO_XERJ_REVIEW_OUTPUT", bundle)
+	writeMigrationFixtureArtifact(t, "MYGO_XERJ_SELECTION_OUTPUT", selectionRaw)
 	t.Logf("migration review sha256=%s candidate_sha256=%s revision=%d (not approval)", review.ReviewSHA256, review.CandidateSHA256, review.Revision)
+	t.Logf("migration selection sha256=%s review_sha256=%s revision=7 (synthetic fixture only)", receipt, review.ReviewSHA256)
 	t.Log("migration gates: legacy rejected; new generation accepted and persisted; snapshot and corpus unchanged; baseline restored")
+}
+
+// All approvals below are synthetic test inputs. Runtime descriptors are
+// freshly verified, explicit choices and used only by this disposable fixture.
+func exerciseLiveMigrationSelection(t *testing.T, j *MigrationJournal, inputs OfflineMigrationEvidence, id MigrationIdentity, reports []MigrationPhaseEvidence, review MigrationReview, baseline, fresh migrationObservation) ([]byte, string) {
+	t.Helper()
+	ctx := context.Background()
+	p := inputs.Plan
+	a := MigrationApproval{AttemptID: id.ID, Revision: 6, ReviewSHA256: review.ReviewSHA256, Decision: "APPROVE_RC105"}
+	const reviewer = "synthetic-fixture-reviewer"
+	readyRaw, err := readMigrationJournalFile(j.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertUnchanged := func(want []byte) {
+		t.Helper()
+		raw, err := readMigrationJournalFile(j.path)
+		if err != nil || !bytes.Equal(raw, want) {
+			t.Fatalf("selection journal changed unexpectedly: %v", err)
+		}
+	}
+	rejectApproval := func(label string, approval MigrationApproval, owner *MigrationJournal, want []byte) {
+		t.Helper()
+		if got, err := owner.RecordMigrationSelection(ctx, id, p, reports, approval, reviewer); err == nil || got != (MigrationSelection{}) {
+			t.Fatalf("%s: unsafe selection %+v %v", label, got, err)
+		}
+		assertUnchanged(want)
+		t.Logf("migration selection rejected: %s", label)
+	}
+	stale := a
+	stale.Revision--
+	rejectApproval("stale revision", stale, j, readyRaw)
+	wrong := a
+	wrong.ReviewSHA256 = strings.Repeat("0", 64)
+	rejectApproval("wrong review digest", wrong, j, readyRaw)
+	denied := a
+	denied.Decision = "DENY"
+	rejectApproval("denied decision", denied, j, readyRaw)
+
+	// Inject a real new entry into the stopped candidate and prove rejection
+	// without advancing the journal. Removing only that marker restores bytes.
+	drift := filepath.Join(p.CandidateData, "fixture-selection-drift")
+	if err := os.WriteFile(drift, []byte("test-only drift"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	rejectApproval("candidate bytes drift before approval", a, j, readyRaw)
+	if err := os.Remove(drift); err != nil {
+		t.Fatal(err)
+	}
+	if got := migrationTreeSHA(t, p.CandidateData); got != review.CandidateSHA256 {
+		t.Fatal("candidate drift fixture did not restore approved bytes")
+	}
+
+	selected, err := j.RecordMigrationSelection(ctx, id, p, reports, a, reviewer)
+	if err != nil || selected.Review != review || selected.Approval != a || selected.Reviewer != reviewer {
+		t.Fatalf("synthetic selection %+v %v", selected, err)
+	}
+	r, err := j.Snapshot()
+	if err != nil || len(r.History) != 7 || r.History[6].Phase != MigrationSelectionRecorded {
+		t.Fatalf("selection not recorded: %+v %v", r, err)
+	}
+	receipt := r.History[6].EvidenceSHA256
+	terminal, err := readMigrationJournalFile(j.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := VerifyMigrationSelectionRecord(terminal, receipt, review); err != nil || got != selected {
+		t.Fatalf("terminal artifact %+v %v", got, err)
+	}
+	rejectApproval("repeated approval", a, j, terminal)
+	reopened, err := OpenMigrationJournal(j.path, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertUnchanged(terminal)
+	rejectApproval("approval replay after reopen", a, reopened, terminal)
+
+	getTarget := func(choice MigrationRuntimeChoice) MigrationRuntimeTarget {
+		t.Helper()
+		target, err := reopened.PrepareMigrationRuntimeTarget(ctx, id, p, receipt, choice)
+		if err != nil || target.Choice != choice || target.Identity != id || target.SelectionSHA256 != receipt {
+			t.Fatalf("runtime target %+v %v", target, err)
+		}
+		return target
+	}
+	candidate, rollback := getTarget(MigrationRuntimeCandidate), getTarget(MigrationRuntimeRollback)
+	if candidate.DataRoot != p.CandidateData || candidate.Prefix != p.FreshPrefix || candidate.TreeSHA256 != review.CandidateSHA256 ||
+		candidate.Version != p.ToVersion || candidate.BinarySHA256 != p.ToSHA256 ||
+		rollback.DataRoot != p.RollbackData || rollback.Prefix != p.LegacyPrefix || rollback.TreeSHA256 != id.BaselineSHA256 ||
+		rollback.Version != p.FromVersion || rollback.BinarySHA256 != p.FromSHA256 || candidate.DataRoot == rollback.DataRoot {
+		t.Fatalf("unsafe target pair: %+v %+v", candidate, rollback)
+	}
+	if got, err := reopened.PrepareMigrationRuntimeTarget(ctx, id, p, strings.Repeat("0", 64), MigrationRuntimeCandidate); err == nil || got != (MigrationRuntimeTarget{}) {
+		t.Fatalf("wrong receipt accepted: %+v %v", got, err)
+	}
+	t.Log("migration runtime target rejected: wrong receipt")
+	if err := os.WriteFile(drift, []byte("post-selection test drift"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := reopened.PrepareMigrationRuntimeTarget(ctx, id, p, receipt, MigrationRuntimeCandidate); err == nil || got != (MigrationRuntimeTarget{}) {
+		t.Fatalf("changed candidate accepted: %+v %v", got, err)
+	}
+	if got := getTarget(MigrationRuntimeRollback); got != rollback {
+		t.Fatal("candidate drift changed independent rollback target")
+	}
+	t.Log("migration runtime target rejected: candidate drift; explicit rollback remained valid")
+	if err := os.Remove(drift); err != nil {
+		t.Fatal(err)
+	}
+	if got := getTarget(MigrationRuntimeCandidate); got != candidate {
+		t.Fatal("restored candidate target differs")
+	}
+
+	// Optional application-level acceptance uses a separately built Workspace
+	// test binary. Keep the candidate cold bytes in another disposable clone
+	// before the UI test launches it, then restore for independent runtime
+	// acceptance. No real user data or running node is involved.
+	if binary := os.Getenv("MYGO_XERJ_WORKSPACE_TEST_BINARY"); binary != "" {
+		exerciseLiveWorkspaceMigration(t, ctx, binary, reopened, id, p, receipt, inputs.ToBinary, candidate, fresh)
+		if got := getTarget(MigrationRuntimeCandidate); got != candidate {
+			t.Fatal("Workspace fixture restore changed approved candidate")
+		}
+	}
+	exerciseLiveMigrationCrash(t, ctx, reopened, id, p, receipt, inputs.ToBinary, inputs.FromBinary, candidate)
+	// Exercise the real owned-process runtime, not a test-supplied guard.
+	prepareSearch := func(choice MigrationRuntimeChoice, index string, target MigrationRuntimeTarget) *MigrationSearchActivation {
+		t.Helper()
+		digests := make(map[string]string)
+		for name, body := range qualityCorpus() {
+			digests[name] = fmt.Sprintf("%x", sha256.Sum256([]byte(body)))
+		}
+		a, err := reopened.PrepareMigrationSearchActivation(ctx, id, p, receipt, choice, "fixture-workspace", map[string]TextIndexVerifier{index: {Expected: digests}})
+		if err != nil || a.Target() != target {
+			t.Fatalf("migration search preparation %v", err)
+		}
+		return a
+	}
+	candidateSearch := prepareSearch(MigrationRuntimeCandidate, freshIndex, candidate)
+	life, cancel := context.WithCancel(ctx)
+	defer cancel()
+	owned, err := StartMigrationSearchRuntime(life, candidateSearch, inputs.ToBinary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer owned.Close()
+	exerciseMigrationSearchRuntime(t, owned, freshIndex, fresh, "candidate")
+	// Both choices share the retained baseline lock, even if their data
+	// directories differ. The independently prepared rollback cannot launch
+	// while the candidate owns the runtime.
+	blocked := prepareSearch(MigrationRuntimeRollback, legacyIndex, rollback)
+	if r, err := StartMigrationSearchRuntime(ctx, blocked, inputs.FromBinary); r != nil || err == nil || !strings.Contains(err.Error(), "migration root lock") {
+		t.Fatalf("parallel rollback admitted: %v", err)
+	}
+	service := owned.Service()
+	cancel()
+	<-owned.Done()
+	if err := owned.Close(); err != nil {
+		t.Fatalf("candidate cancellation shutdown: %v", err)
+	}
+	assertMigrationRuntimeStopped(t, owned, service, "candidate")
+	assertMigrationRuntimeFenceAbsent(t, reopened, id, p, receipt)
+	if got := getTarget(MigrationRuntimeRollback); got != rollback {
+		t.Fatal("candidate run changed independent cold rollback target")
+	}
+	// A real child may start successfully yet fail catalog activation. No
+	// runtime may escape, and all locks/private config must be released.
+	bad := prepareSearch(MigrationRuntimeRollback, legacyPrefix+"-missing", rollback)
+	if r, err := StartMigrationSearchRuntime(ctx, bad, inputs.FromBinary); r != nil || err == nil || !strings.Contains(err.Error(), "migration catalog") {
+		t.Fatalf("invalid catalog activation: %v", err)
+	}
+	assertMigrationRuntimeFenceAbsent(t, reopened, id, p, receipt)
+	// Only this disposable rollback clone may have been written by the
+	// rejected launch. Restore it again from the retained cold baseline.
+	if err := os.RemoveAll(p.RollbackData); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(p.RollbackData, 0700); err != nil {
+		t.Fatal(err)
+	}
+	copyMigrationSnapshot(t, p.BaselineData, p.RollbackData, id.BaselineSHA256)
+	t.Log("migration supervisor: real activation failure reaped child, released locks; rollback clone restored")
+	rollbackSearch := prepareSearch(MigrationRuntimeRollback, legacyIndex, rollback)
+	ownedRollback, err := StartMigrationSearchRuntime(ctx, rollbackSearch, inputs.FromBinary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ownedRollback.Close()
+	exerciseMigrationSearchRuntime(t, ownedRollback, legacyIndex, baseline, "rollback")
+	rollbackService := ownedRollback.Service()
+	// An unexpected exit fences even if nobody has issued another query.
+	if err := ownedRollback.cmd.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	<-ownedRollback.Done()
+	if err := ownedRollback.Close(); !errors.Is(err, ErrMigrationRuntimeRecoveryRequired) {
+		t.Fatal("unexpected child exit acknowledged as clean owner shutdown")
+	}
+	assertMigrationRuntimeStopped(t, ownedRollback, rollbackService, "rollback")
+	if err := reopened.CheckMigrationRuntimeFence(id, p, receipt); !errors.Is(err, ErrMigrationRuntimeRecoveryRequired) {
+		t.Fatalf("abnormal child exit did not retain fence: %v", err)
+	}
+	if migrationTreeSHA(t, p.BaselineData) != id.BaselineSHA256 || migrationTreeSHA(t, p.Corpus) != id.CorpusSHA256 {
+		t.Fatal("selected fixture launches modified the retained baseline or corpus")
+	}
+	assertUnchanged(terminal)
+	t.Log("migration selection gates: terminal receipt persisted; explicit candidate and rollback launches matched; historical journal unchanged")
+	return terminal, receipt
+}
+
+func exerciseLiveWorkspaceMigration(t *testing.T, ctx context.Context, testBinary string, j *MigrationJournal, id MigrationIdentity, p OfflineMigrationPlan, receipt, engine string, target MigrationRuntimeTarget, want migrationObservation) {
+	t.Helper()
+	if !filepath.IsAbs(testBinary) {
+		t.Fatal("Workspace fixture test binary must be absolute")
+	}
+	backup := filepath.Join(t.TempDir(), "candidate-backup")
+	if err := os.Mkdir(backup, 0700); err != nil {
+		t.Fatal(err)
+	}
+	copyMigrationSnapshot(t, p.CandidateData, backup, target.TreeSHA256)
+	expected := make(map[string]string)
+	for name, body := range qualityCorpus() {
+		expected[name] = fmt.Sprintf("%x", sha256.Sum256([]byte(body)))
+	}
+	cfg := map[string]any{
+		"version": 1, "workspace": "default", "journal": j.path, "identity": id, "plan": p,
+		"selection_sha256": receipt, "choice": MigrationRuntimeCandidate, "binary": engine,
+		"expected": map[string]TextIndexVerifier{freshIndex: {Expected: expected}},
+	}
+	raw, err := json.Marshal(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	config := filepath.Join(t.TempDir(), "authorized-disposable-test.json")
+	if err = os.WriteFile(config, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	hits, err := json.Marshal(want.chineseHits["mixed-quota"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(ctx, testBinary, "-test.run=^TestWorkspaceManagedMigrationLive$", "-test.v", "-test.timeout=2m")
+	cmd.Env = append(os.Environ(), "MYGO_XERJ_WORKSPACE_MIGRATION_CONFIG="+config, "MYGO_XERJ_WORKSPACE_EXPECTED_HITS="+string(hits))
+	out, err := cmd.CombinedOutput()
+	t.Logf("Workspace managed fixture test output:\n%s", out)
+	if err != nil || !strings.Contains(string(out), "--- PASS: TestWorkspaceManagedMigrationLive") || !strings.Contains(string(out), "workspace managed live: explicit start, exact passage, final host drain verified") {
+		t.Fatalf("Workspace managed fixture: %v", err)
+	}
+	assertMigrationRuntimeFenceAbsent(t, j, id, p, receipt)
+	for _, root := range []string{p.BaselineData, p.CandidateData} {
+		lock, err := lockMigrationRoot(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lock.Close()
+	}
+	// Restore only the generated fixture; baseline and corpus remain untouched.
+	if err := os.RemoveAll(p.CandidateData); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(p.CandidateData, 0700); err != nil {
+		t.Fatal(err)
+	}
+	copyMigrationSnapshot(t, backup, p.CandidateData, target.TreeSHA256)
+	t.Log("migration Workspace: owned candidate UI, exact ordered hits, host drain and cold fixture restore verified")
+}
+
+func exerciseMigrationSearchRuntime(t *testing.T, owned *MigrationSearchRuntime, index string, want migrationObservation, label string) {
+	t.Helper()
+	service := owned.Service()
+	for _, q := range qualityChineseCases(index) {
+		got := service.Search(context.Background(), q.query, 10)
+		hits := want.chineseHits[q.id]
+		state := SearchMatches
+		if len(hits) == 0 {
+			state = SearchEmpty
+		}
+		if got.State != state || !reflect.DeepEqual(got.Hits, hits) {
+			t.Fatalf("%s manager query %s: state=%s got=%+v want=%+v", label, q.id, got.State, got.Hits, hits)
+		}
+		for _, hit := range got.Hits {
+			if hit.Index != index {
+				t.Fatal("manager routed outside the selected exact index")
+			}
+		}
+	}
+	t.Logf("migration manager %s: all 6 queries matched prior exact ordered results", label)
+}
+
+func assertMigrationRuntimeStopped(t *testing.T, owned *MigrationSearchRuntime, service *WorkspaceSearchService, label string) {
+	t.Helper()
+	for i := 0; i < 2; i++ {
+		if got := service.Search(context.Background(), "GPU 配额", 10); got.State != SearchNotReady || len(got.Hits) != 0 {
+			t.Fatalf("%s revoked runtime result %+v", label, got)
+		}
+	}
+	select {
+	case <-owned.childDone:
+	default:
+		t.Fatal("child was not reaped")
+	}
+	for _, path := range []string{owned.target.DataRoot} {
+		lock, err := lockMigrationRoot(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lock.Close()
+	}
+	t.Logf("migration supervisor %s: child reaped; retained service permanently fenced; no fallback", label)
+}
+
+func assertMigrationRuntimeFenceAbsent(t *testing.T, j *MigrationJournal, id MigrationIdentity, p OfflineMigrationPlan, receipt string) {
+	t.Helper()
+	if err := j.CheckMigrationRuntimeFence(id, p, receipt); err != nil {
+		t.Fatalf("runtime fence leaked: %v", err)
+	}
+}
+
+// Export only fixture evidence to nonexistent, caller-owned paths.
+func writeMigrationFixtureArtifact(t *testing.T, env string, raw []byte) {
+	t.Helper()
+	path := os.Getenv(env)
+	if path == "" {
+		return
+	}
+	if !filepath.IsAbs(path) {
+		t.Fatal("absolute fixture evidence output path required")
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, writeErr := f.Write(raw)
+	closeErr := f.Close()
+	if n != len(raw) || writeErr != nil || closeErr != nil {
+		t.Fatalf("incomplete evidence export: %d/%d %v %v", n, len(raw), writeErr, closeErr)
+	}
+}
+
+func readMigrationFixtureArtifact(t *testing.T, env string, limit int) []byte {
+	t.Helper()
+	path := os.Getenv(env)
+	if !filepath.IsAbs(path) {
+		t.Fatal("absolute fixture evidence input path required")
+	}
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		t.Fatal("fixture evidence must be a regular file")
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	opened, err := f.Stat()
+	if err != nil || !os.SameFile(info, opened) {
+		t.Fatal("fixture evidence identity changed")
+	}
+	raw, err := io.ReadAll(io.LimitReader(f, int64(limit)+1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}
+
+// These tests run in a separate go test process after the rehearsal roots
+// have been removed; expected digests come from the prior live test log.
+func TestMigrationReviewBundleArtifactLive(t *testing.T) {
+	anchor := os.Getenv("MYGO_XERJ_EXPECTED_REVIEW_SHA256")
+	if anchor == "" {
+		t.Skip("requires exported fixture evidence and independent review digest")
+	}
+	raw := readMigrationFixtureArtifact(t, "MYGO_XERJ_REVIEW_OUTPUT", maxMigrationReviewBundleBytes)
+	review, err := VerifyMigrationReviewBundle(raw, anchor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("offline migration artifact verified: review_sha256=%s journal_sha256=%s candidate_sha256=%s revision=%d (historical review only)", review.ReviewSHA256, review.JournalSHA256, review.CandidateSHA256, review.Revision)
+}
+
+func TestMigrationSelectionArtifactLive(t *testing.T) {
+	anchor := os.Getenv("MYGO_XERJ_EXPECTED_SELECTION_SHA256")
+	if anchor == "" {
+		t.Skip("requires exported fixture selection and independent selection digest")
+	}
+	bundle := readMigrationFixtureArtifact(t, "MYGO_XERJ_REVIEW_OUTPUT", maxMigrationReviewBundleBytes)
+	review, err := VerifyMigrationReviewBundle(bundle, os.Getenv("MYGO_XERJ_EXPECTED_REVIEW_SHA256"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw := readMigrationFixtureArtifact(t, "MYGO_XERJ_SELECTION_OUTPUT", maxMigrationJournalBytes)
+	selected, err := VerifyMigrationSelectionRecord(raw, anchor, review)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if selected.Reviewer != "synthetic-fixture-reviewer" {
+		t.Fatal("expected synthetic fixture reviewer")
+	}
+	t.Logf("offline selection artifact verified: selection_sha256=%s review_sha256=%s revision=7 (historical fixture only)", anchor, review.ReviewSHA256)
 }
 
 // The fixture has one metadata and one byte-exact section per source. This

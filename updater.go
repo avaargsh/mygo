@@ -227,14 +227,23 @@ func (up *Update) Install(ctx context.Context, progress func(downloaded, total i
 	if up.source != nil {
 		get = up.source.Open
 	}
+	var refreshDesktop func() error
+	if runtime.GOOS == "linux" {
+		refreshDesktop, err = update.PrepareDesktopRefresh(target, filepath.Base(startExe))
+		if err != nil {
+			log.Printf("mygo: capturing desktop registration before update: %v", err)
+		}
+	}
 	if err := installUpdate(ctx, get, up.manifest, up.key, up.current, target, progress); err != nil {
 		return fmt.Errorf("mygo: installing the update: %w", err)
 	}
 	switch runtime.GOOS {
 	case "linux":
 		// install.sh registered the desktop entry of the version it installed.
-		if err := update.RefreshDesktopEntry(target, filepath.Base(startExe)); err != nil {
-			log.Printf("mygo: registering the desktop entry of the update: %v", err)
+		if refreshDesktop != nil {
+			if err := refreshDesktop(); err != nil {
+				log.Printf("mygo: registering the desktop entry of the update: %v", err)
+			}
 		}
 	case "windows":
 		// The installer registered the version it installed in Settings > Apps.

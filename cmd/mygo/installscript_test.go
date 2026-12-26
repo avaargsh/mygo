@@ -126,7 +126,11 @@ func TestInstallScript(t *testing.T) {
 		}
 		// Updates register the entry again as install.sh does.
 		os.WriteFile(filepath.Join(home, ".local", "share", "applications", "my-app.desktop"), append(entry, "X-Stale=true\n"...), 0o644)
-		if err := update.RefreshDesktopEntry(appDir, "my-app"); err != nil {
+		refresh, err := update.PrepareDesktopRefresh(appDir, "my-app")
+		if err != nil || refresh == nil {
+			t.Fatalf("capture desktop registration: %v", err)
+		}
+		if err := refresh(); err != nil {
 			t.Fatal(err)
 		}
 		if again, _ := os.ReadFile(filepath.Join(home, ".local", "share", "applications", "my-app.desktop")); string(again) != string(entry) {
@@ -1130,4 +1134,130 @@ exit $status
 			}
 		})
 	}
+}
+
+func TestInstallScriptDesktopCollision(t *testing.T) {
+	if runtime.GOOS != "linux" || os.Geteuid() == 0 {
+		t.Skip("requires Linux non-root installation")
+	}
+	cfg := &Config{root: t.TempDir(), Name: "My App", Version: "1.0.0"}
+	stage := t.TempDir()
+	for name, body := range map[string]string{
+		"my-app":         "#!/bin/sh\nexit 0\n",
+		"my-app.desktop": "[Desktop Entry]\nName=My App\nExec=my-app\n",
+	} {
+		if err := os.WriteFile(filepath.Join(stage, name), []byte(body), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	target := "linux-" + runtime.GOARCH
+	if _, err := writeArchive(cfg, stage, target, []string{"my-app", "my-app.desktop"}); err != nil {
+		t.Fatal(err)
+	}
+	script, err := writeInstallScript(cfg, stage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, kind := range []string{"regular", "symlink", "dangling"} {
+		t.Run(kind, func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			data := filepath.Join(home, "data")
+			t.Setenv("XDG_DATA_HOME", data)
+			entry := filepath.Join(data, "applications", "my-app.desktop")
+			if err := os.MkdirAll(filepath.Dir(entry), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			foreign := []byte("[Desktop Entry]\nName=Other\nExec=/bin/true\n")
+			target := filepath.Join(home, "foreign.desktop")
+			if kind != "dangling" {
+				if err := os.WriteFile(target, foreign, 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if kind == "regular" {
+				if err := os.WriteFile(entry, foreign, 0o644); err != nil {
+					t.Fatal(err)
+				}
+			} else if err := os.Symlink(target, entry); err != nil {
+				t.Fatal(err)
+			}
+			if out, err := exec.Command("sh", script).CombinedOutput(); err == nil {
+				t.Errorf("install over foreign launcher succeeded: %s", out)
+			}
+			if kind != "regular" {
+				if link, err := os.Readlink(entry); err != nil || link != target {
+					t.Errorf("foreign symlink replaced: %s, %v", link, err)
+				}
+			}
+			if kind == "dangling" {
+				if _, err := os.Lstat(target); !os.IsNotExist(err) {
+					t.Errorf("dangling target created: %v", err)
+				}
+			} else if got, err := os.ReadFile(entry); err != nil || string(got) != string(foreign) {
+				t.Errorf("foreign launcher changed: %q, %v", got, err)
+			}
+			if _, err := os.Lstat(filepath.Join(home, ".local", "my-app.app")); !os.IsNotExist(err) {
+				t.Errorf("app installed despite preflight conflict: %v", err)
+			}
+		})
+	}
+	t.Run("foreign MIME", func(t *testing.T) {
+		home := t.TempDir()
+		t.Setenv("HOME", home)
+		data := filepath.Join(home, "data")
+		t.Setenv("XDG_DATA_HOME", data)
+		mime := filepath.Join(data, "mime", "packages", "my-app.xml")
+		if err := os.MkdirAll(filepath.Dir(mime), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		foreign := []byte("<other/>")
+		if err := os.WriteFile(mime, foreign, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		for i := 0; i < 2; i++ {
+			if out, err := exec.Command("sh", script).CombinedOutput(); err != nil {
+				t.Fatalf("install or reinstall: %s, %v", out, err)
+			}
+			if got, err := os.ReadFile(mime); err != nil || string(got) != string(foreign) {
+				t.Fatalf("foreign MIME changed: %q, %v", got, err)
+			}
+		}
+		if out, err := exec.Command("sh", script, "--uninstall").CombinedOutput(); err != nil {
+			t.Fatalf("uninstall: %s, %v", out, err)
+		}
+		if got, err := os.ReadFile(mime); err != nil || string(got) != string(foreign) {
+			t.Fatalf("foreign MIME removed: %q, %v", got, err)
+		}
+	})
+
+	t.Run("incoming MIME conflict", func(t *testing.T) {
+		home := t.TempDir()
+		t.Setenv("HOME", home)
+		data := filepath.Join(home, "data")
+		t.Setenv("XDG_DATA_HOME", data)
+		mime := filepath.Join(data, "mime", "packages", "my-app.xml")
+		if err := os.MkdirAll(filepath.Dir(mime), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(mime, []byte("<foreign/>"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(stage, "my-app.xml"), []byte("<ours/>"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := writeArchive(cfg, stage, target, []string{"my-app", "my-app.desktop", "my-app.xml"}); err != nil {
+			t.Fatal(err)
+		}
+		if out, err := exec.Command("sh", script).CombinedOutput(); err == nil {
+			t.Errorf("install over foreign MIME succeeded: %s", out)
+		}
+		if got, err := os.ReadFile(mime); err != nil || string(got) != "<foreign/>" {
+			t.Errorf("foreign MIME changed: %q, %v", got, err)
+		}
+		if _, err := os.Lstat(filepath.Join(home, ".local", "my-app.app")); !os.IsNotExist(err) {
+			t.Errorf("app installed despite MIME conflict: %v", err)
+		}
+	})
+
 }

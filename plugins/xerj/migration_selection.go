@@ -97,3 +97,26 @@ func validateMigrationSelection(r MigrationRecord) error {
 	}
 	return nil
 }
+
+// VerifyMigrationSelectionRecord verifies an archived terminal journal against
+// the externally retained selection digest and previously verified ready
+// review (for example, from VerifyMigrationReviewBundle). It never opens or
+// recovers a journal. This is historical evidence only, not a permission to
+// launch, proof of reviewer identity, freshness, or a new approval.
+func VerifyMigrationSelectionRecord(raw []byte, expectedSelectionSHA256 string, review MigrationReview) (MigrationSelection, error) {
+	if !validMigrationSHA(expectedSelectionSHA256) || !validMigrationIdentity(review.Identity) || review.Revision != 6 || !validMigrationSHA(review.ReviewSHA256) {
+		return MigrationSelection{}, errors.New("expected selection digest and verified ready review required")
+	}
+	r, err := decodeMigrationRecord(raw)
+	if err != nil {
+		return MigrationSelection{}, err
+	}
+	if err := validateMigrationRecord(r, review.Identity); err != nil {
+		return MigrationSelection{}, err
+	}
+	if len(r.History) != 7 || r.Selection == nil || r.History[6].Phase != MigrationSelectionRecorded ||
+		r.History[6].EvidenceSHA256 != expectedSelectionSHA256 || r.Selection.Review != review {
+		return MigrationSelection{}, errors.New("archived selection does not match expected review and receipt")
+	}
+	return *r.Selection, nil
+}
