@@ -296,7 +296,16 @@ linux() {
 {{- end}}
 	fi
 	[ -f "$archive" ] || fail "no archive at $archive"
-	tar -tzf "$archive" >"$work/names" 2>/dev/null || fail "$archive is not a .tar.gz archive"
+	# Snapshot the archive before validating and unpacking it. The Linux
+	# bootstrap tar must contain only files and directories; links and
+	# special members cannot become launchers or escape the owned bundle.
+	payload="$work/validated.tar.gz"
+	cp "$archive" "$payload" || fail "could not copy $archive"
+	LC_ALL=C tar -tvzf "$payload" >"$work/types" 2>/dev/null || fail "$archive is not a .tar.gz archive"
+	if grep -Eq '^[^d-]' "$work/types"; then
+		fail "$archive must contain only regular files and directories"
+	fi
+	tar -tzf "$payload" >"$work/names" 2>/dev/null || fail "$archive is not a .tar.gz archive"
 	if grep -Eq '^/|(^|/)\.\.(/|$)' "$work/names"; then
 		fail "$archive holds files outside the app"
 	fi
@@ -307,8 +316,8 @@ linux() {
 	new_bundle="$transaction/new/$name.app"
 	old_bundle="$transaction/previous/$name.app"
 	mkdir -p "$new_bundle" "$transaction/previous"
-	tar -xzf "$archive" -C "$new_bundle"
-	[ -f "$new_bundle/$name" ] && [ -x "$new_bundle/$name" ] ||
+	tar -xzf "$payload" -C "$new_bundle"
+	[ -f "$new_bundle/$name" ] && [ ! -L "$new_bundle/$name" ] && [ -x "$new_bundle/$name" ] ||
 		fail "$archive is not $app_name: it holds no $name"
 	# Refuse a conflicting launcher before moving the working installation.
 	# The ownership test already used by uninstall also rejects symbolic links

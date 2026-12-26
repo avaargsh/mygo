@@ -1,6 +1,8 @@
 package main
 
 import (
+	"archive/tar"
+	"compress/gzip"
 	"crypto/ed25519"
 	"crypto/sha256"
 	"crypto/sha512"
@@ -1260,4 +1262,123 @@ func TestInstallScriptDesktopCollision(t *testing.T) {
 		}
 	})
 
+}
+
+func TestLinuxInstallRejectsArchiveLinksAndSpecialFiles(t *testing.T) {
+	if runtime.GOOS != "linux" || os.Geteuid() == 0 {
+		t.Skip("requires Linux non-root installation")
+	}
+	dir := t.TempDir()
+	cfg := &Config{root: dir, Name: "My App", Version: "1.0.0"}
+	script, err := writeInstallScript(cfg, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const previous = "#!/bin/sh\necho previous\n"
+	const incoming = "#!/bin/sh\necho incoming\n"
+	regular := func(name string) *tar.Header {
+		return &tar.Header{Name: name, Typeflag: tar.TypeReg, Mode: 0o755, Size: int64(len(incoming))}
+	}
+	for _, kind := range []string{"symlink-executable", "hardlink-executable", "symlink-resource", "fifo"} {
+		t.Run(kind, func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			t.Setenv("XDG_DATA_HOME", filepath.Join(home, "data"))
+			appDir := filepath.Join(home, ".local", "my-app.app")
+			if err := os.MkdirAll(appDir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			exe := filepath.Join(appDir, "my-app")
+			if err := os.WriteFile(exe, []byte(previous), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			target := filepath.Join(home, "synthetic-target")
+			if err := os.WriteFile(target, []byte(previous), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			archive := filepath.Join(home, "incoming.tar.gz")
+			f, err := os.Create(archive)
+			if err != nil {
+				t.Fatal(err)
+			}
+			gz := gzip.NewWriter(f)
+			tw := tar.NewWriter(gz)
+			write := func(h *tar.Header) {
+				t.Helper()
+				if err := tw.WriteHeader(h); err != nil {
+					t.Fatal(err)
+				}
+				if h.Typeflag == tar.TypeReg {
+					if _, err := tw.Write([]byte(incoming)); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			switch kind {
+			case "symlink-executable":
+				write(&tar.Header{Name: "my-app", Typeflag: tar.TypeSymlink, Linkname: target, Mode: 0o755})
+			case "hardlink-executable":
+				write(regular("other-file"))
+				write(&tar.Header{Name: "my-app", Typeflag: tar.TypeLink, Linkname: "other-file", Mode: 0o755})
+			case "symlink-resource":
+				write(regular("my-app"))
+				write(&tar.Header{Name: "resource-link", Typeflag: tar.TypeSymlink, Linkname: target, Mode: 0o755})
+			case "fifo":
+				write(regular("my-app"))
+				write(&tar.Header{Name: "resource-fifo", Typeflag: tar.TypeFifo, Mode: 0o600})
+			}
+			for _, close := range []func() error{tw.Close, gz.Close, f.Close} {
+				if err := close(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			out, err := exec.Command("sh", script, archive).CombinedOutput()
+			if err == nil || !strings.Contains(string(out), "only regular files and directories") {
+				t.Errorf("invalid member was not rejected before installation: %s, %v", out, err)
+			}
+			if got, err := os.ReadFile(exe); err != nil || string(got) != previous {
+				t.Errorf("previous executable changed: %q, %v", got, err)
+			}
+			if info, err := os.Lstat(exe); err != nil || !info.Mode().IsRegular() {
+				t.Errorf("previous executable replaced with nonregular member: %v, %v", info, err)
+			}
+			if got, err := os.ReadFile(target); err != nil || string(got) != previous {
+				t.Errorf("synthetic outside target changed: %q, %v", got, err)
+			}
+		})
+	}
+}
+
+func TestLinuxArchiveWriterMatchesInstallerMemberPolicy(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("requires Linux symlink fixture")
+	}
+	stage := t.TempDir()
+	cfg := &Config{root: stage, Name: "My App", Version: "1.0.0"}
+	if err := os.WriteFile(filepath.Join(stage, "my-app"), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(stage, "resources"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(stage, "resources", "file"), []byte("resource"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("file", filepath.Join(stage, "resources", "link")); err != nil {
+		t.Fatal(err)
+	}
+	entries := []string{"my-app", "resources"}
+	if _, err := writeArchive(cfg, stage, "linux-amd64", entries); err == nil || !strings.Contains(err.Error(), "only regular files and directories") {
+		t.Fatalf("Linux archive writer accepted unsupported link: %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(stage, "my-app-1.0.0-linux-amd64.tar.gz")); !os.IsNotExist(err) {
+		t.Fatalf("invalid package appeared: %v", err)
+	}
+	if err := os.Remove(filepath.Join(stage, "resources", "link")); err != nil {
+		t.Fatal(err)
+	}
+	files, err := writeArchive(cfg, stage, "linux-amd64", entries)
+	if err != nil || len(files) != 1 {
+		t.Fatalf("regular files and directories should remain packageable: %v, %v", files, err)
+	}
 }
