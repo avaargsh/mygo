@@ -775,9 +775,32 @@ func TestUpdaterRejectsInvalidSignedEnvelope(t *testing.T) {
 	if err := z.Close(); err != nil {
 		t.Fatal(err)
 	}
-	for name, payload := range map[string][]byte{
+	payloads := map[string][]byte{
 		"crc": corrupt, "empty-member": append(bytes.Clone(good), empty.Bytes()...),
-	} {
+	}
+	gz, err := gzip.NewReader(bytes.NewReader(good))
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := io.ReadAll(gz)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gz.Close()
+	// Recompress an incomplete tar so its gzip checksum and release signature
+	// remain valid. The updater must still preserve the installed bundle.
+	for name, missing := range map[string]int{"one-tar-end-block": 512, "no-tar-end-blocks": 1024} {
+		var incomplete bytes.Buffer
+		z := gzip.NewWriter(&incomplete)
+		if _, err := z.Write(raw[:len(raw)-missing]); err != nil {
+			t.Fatal(err)
+		}
+		if err := z.Close(); err != nil {
+			t.Fatal(err)
+		}
+		payloads[name] = incomplete.Bytes()
+	}
+	for name, payload := range payloads {
 		t.Run(name, func(t *testing.T) {
 			pub, priv, err := ed25519.GenerateKey(nil)
 			if err != nil {

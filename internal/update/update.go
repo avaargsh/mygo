@@ -260,11 +260,23 @@ func ExtractArchive(r io.Reader, dir string) error {
 		return err
 	}
 	defer root.Close()
-	tr := tar.NewReader(gz)
+	tarBytes := &archiveByteReader{Reader: gz}
+	tr := tar.NewReader(tarBytes)
 	var written int64
 	for {
+		before := tarBytes.read
+		tarBytes.allZero = true
 		hdr, err := tr.Next()
+		endedWithZeros := tarBytes.allZero
+		tarBytes.allZero = false // file data does not need checking
 		if err == io.EOF {
+			// archive/tar also accepts EOF with zero or one end block. Our
+			// writer always emits two 512-byte zero blocks after entry padding.
+			const blockSize = 512
+			padding := (blockSize - before%blockSize) % blockSize
+			if !endedWithZeros || tarBytes.read-before != padding+2*blockSize {
+				return errors.New("incomplete update tar terminator")
+			}
 			// A tar terminator precedes the gzip CRC and size trailer.
 			// Require verified gzip EOF without draining unbounded extra data.
 			var tail [1]byte
@@ -332,6 +344,29 @@ func ExtractArchive(r io.Reader, dir string) error {
 			return fmt.Errorf("unsupported entry in update archive: %q", hdr.Name)
 		}
 	}
+}
+
+// archiveByteReader tracks decompressed bytes without buffering the payload.
+type archiveByteReader struct {
+	io.Reader
+	read    int64
+	allZero bool
+}
+
+func (r *archiveByteReader) Read(p []byte) (int, error) {
+	n, err := r.Reader.Read(p)
+	r.read += int64(n)
+	// During Next only, distinguish actual zero end blocks from an orphan
+	// extension header consuming the same number of bytes.
+	if r.allZero {
+		for _, b := range p[:n] {
+			if b != 0 {
+				r.allZero = false
+				break
+			}
+		}
+	}
+	return n, err
 }
 
 // ReleaseNotes returns the section of a Markdown changelog under the

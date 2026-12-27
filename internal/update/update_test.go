@@ -11,6 +11,8 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -215,8 +217,27 @@ func TestExtractArchiveEnvelope(t *testing.T) {
 		t.Fatal(err)
 	}
 	gz.Close()
+	// An orphan PAX header consumes two blocks but is not a tar terminator.
+	pax := writeTestArchive(t, [3]string{"file", strings.Repeat("x", 120), "v"})
+	pz, err := gzip.NewReader(pax)
+	if err != nil {
+		t.Fatal(err)
+	}
+	paxRaw, err := io.ReadAll(pz)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pz.Close()
+	var orphan bytes.Buffer
+	z := gzip.NewWriter(&orphan)
+	if _, err := z.Write(append(bytes.Clone(raw[:len(raw)-1024]), paxRaw[:1024]...)); err != nil {
+		t.Fatal(err)
+	}
+	if err := z.Close(); err != nil {
+		t.Fatal(err)
+	}
 	var trailing bytes.Buffer
-	z := gzip.NewWriter(&trailing)
+	z = gzip.NewWriter(&trailing)
 	if _, err := z.Write(append(raw, 'x')); err != nil {
 		t.Fatal(err)
 	}
@@ -235,11 +256,31 @@ func TestExtractArchiveEnvelope(t *testing.T) {
 		{"empty-member", append(bytes.Clone(good), empty.Bytes()...), false},
 		{"trailing-byte", append(bytes.Clone(good), 0), false},
 		{"extra-tar-data", trailing.Bytes(), false},
+		{"orphan-pax", orphan.Bytes(), false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			err := ExtractArchive(bytes.NewReader(tc.data), t.TempDir())
 			if (err == nil) != tc.valid {
 				t.Fatalf("valid=%v, extraction error=%v", tc.valid, err)
+			}
+		})
+	}
+}
+
+// Canonical archives can end at any offset within a tar block. PAX long
+// names and directory/symlink entries are also emitted by WriteArchive.
+func TestExtractArchiveCanonicalPadding(t *testing.T) {
+	for _, size := range []int{0, 1, 511, 512, 513} {
+		t.Run(strconv.Itoa(size), func(t *testing.T) {
+			name := strings.Repeat("x", 120)
+			data := strings.Repeat("p", size)
+			archive := writeTestArchive(t, [3]string{"file", name, data})
+			dir := t.TempDir()
+			if err := ExtractArchive(archive, dir); err != nil {
+				t.Fatal(err)
+			}
+			if got, err := os.ReadFile(filepath.Join(dir, name)); err != nil || string(got) != data {
+				t.Fatalf("payload mismatch: %d bytes, %v", len(got), err)
 			}
 		})
 	}
