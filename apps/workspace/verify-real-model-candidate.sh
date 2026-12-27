@@ -8,6 +8,7 @@ stacked=feat/workspace-provider-inference-check-stacked-20261204
 retrieval=test/xerj-retrieval-quality-20261205
 artifact=feat/preview-artifact-offline-verifier-20261207
 migration=feat/xerj-offline-migration-preflight-20261207
+evidence=fix/go-evidence-lifecycle-20261207
 
 reject() {
   echo "$*" >&2
@@ -16,7 +17,7 @@ reject() {
 case "$event" in
   workflow_dispatch)
     case "$ref" in
-      refs/heads/fix/workspace-model-endpoint-port|"refs/heads/$diagnostics"|"refs/heads/$migration") ;;
+      refs/heads/fix/workspace-model-endpoint-port|"refs/heads/$diagnostics"|"refs/heads/$migration"|"refs/heads/$evidence") ;;
       *) reject "unexpected manual real-model candidate ref: $ref" ;;
     esac
     ;;

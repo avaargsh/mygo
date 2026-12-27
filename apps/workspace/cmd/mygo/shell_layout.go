@@ -152,6 +152,9 @@ func (s *shell) renderSessionManager(c *ui.Context, snapshot core.WorkspaceSnaps
 				}
 				if f := s.searchSession(); f != nil && core.SessionOwner(snapshot, "search") == "" {
 					f.collect()
+					if f.managed != nil && (f.managed.phase == managedStarting || f.managed.phase == managedReady) {
+						ui.Button(c.Key("stop-hidden-managed-search"), "Stop hidden migration runtime").OnClick(f.stopManaged)
+					}
 					if f.pending != nil {
 						ui.Button(c.Key("cancel-hidden-search"), "Cancel hidden search").OnClick(f.stop)
 					}

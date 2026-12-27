@@ -110,7 +110,10 @@ run_ui() {
     "$package::TestWorkspaceXERJUpgradeLive/new_chinese"
 }
 manifest() {
-  (cd "$1" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum)
+  bash apps/workspace/xerj-snapshot-manifest-linux.sh "$1"
+}
+copy_snapshot() {
+  bash apps/workspace/copy-xerj-snapshot-linux.sh "$1" "$2" "$3"
 }
 
 start_node "$old" "$tmp/old"
@@ -120,17 +123,13 @@ assert_catalog mygolegacy-en-docs mygolegacy-zh-docs
 run_ui baseline
 stop_node
 mkdir "$tmp/snapshot"
-cp -a "$tmp/old/data/." "$tmp/snapshot/"
-manifest "$tmp/old/data" > "$tmp/source.sha256"
-manifest "$tmp/snapshot" > "$tmp/snapshot.sha256"
+manifest "$tmp/old/data" > "$tmp/snapshot.sha256"
 test -s "$tmp/snapshot.sha256"
-cmp "$tmp/source.sha256" "$tmp/snapshot.sha256"
+copy_snapshot "$tmp/old/data" "$tmp/snapshot" "$tmp/snapshot.sha256"
 echo "PASS: clean rc.103 shutdown and verified cold-copy manifest"
 
 mkdir -p "$tmp/upgraded/data"
-cp -a "$tmp/snapshot/." "$tmp/upgraded/data/"
-manifest "$tmp/upgraded/data" > "$tmp/candidate-before.sha256"
-cmp "$tmp/snapshot.sha256" "$tmp/candidate-before.sha256"
+copy_snapshot "$tmp/snapshot" "$tmp/upgraded/data" "$tmp/snapshot.sha256"
 start_node "$new" "$tmp/upgraded"
 assert_catalog mygolegacy-en-docs mygolegacy-zh-docs
 # Reindex source into a distinct candidate prefix with a fresh state dir:
@@ -150,9 +149,7 @@ cmp "$tmp/snapshot.sha256" "$tmp/snapshot-after.sha256"
 echo 'PASS: original snapshot byte hashes unchanged after candidate writes'
 
 mkdir -p "$tmp/restored/data"
-cp -a "$tmp/snapshot/." "$tmp/restored/data/"
-manifest "$tmp/restored/data" > "$tmp/restored-before.sha256"
-cmp "$tmp/snapshot.sha256" "$tmp/restored-before.sha256"
+copy_snapshot "$tmp/snapshot" "$tmp/restored/data" "$tmp/snapshot.sha256"
 start_node "$old" "$tmp/restored"
 assert_catalog mygolegacy-en-docs mygolegacy-zh-docs
 run_ui restored

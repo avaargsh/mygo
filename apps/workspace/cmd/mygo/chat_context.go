@@ -14,7 +14,7 @@ type chatSearchExcerpt struct {
 
 func (s *shell) renderChatSearchExcerpt(c *ui.Context, ch *chatViewSession) {
 	var hits []xerj.Hit
-	if search := s.searchSession(); search != nil {
+	if search := s.searchSession(); search != nil && search.managed == nil {
 		search.collect()
 		if result := search.result; result != nil && result.err == nil && result.request == search.request() {
 			hits = result.hits

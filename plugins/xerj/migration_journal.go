@@ -177,6 +177,35 @@ func CreateMigrationJournal(path string, id MigrationIdentity) (*MigrationJourna
 // prior phase, including READY_FOR_APPROVAL, becomes INTERRUPTED before return.
 // Recovery is status-only; a new attempt and fresh verification are required.
 func OpenMigrationJournal(path string, id MigrationIdentity) (*MigrationJournal, error) {
+	j, err := loadMigrationJournal(path, id)
+	if err != nil {
+		return nil, err
+	}
+	r := j.record
+	if !migrationTerminal(r.History[len(r.History)-1].Phase) {
+		r.History = append(r.History, MigrationEntry{Phase: MigrationInterrupted, Reason: "OWNER_RESTARTED"})
+		if err = j.commit(r); err != nil {
+			return nil, err
+		}
+	}
+	return j, nil
+}
+
+// OpenSelectedMigrationJournal reads an independently pinned terminal
+// selection without recovering, interrupting, or writing any journal. It
+// is historical reconciliation only, never reusable launch authorization.
+func OpenSelectedMigrationJournal(path string, id MigrationIdentity, receipt string) (*MigrationJournal, error) {
+	j, err := loadMigrationJournal(path, id)
+	if err != nil {
+		return nil, err
+	}
+	if _, err = j.readRuntimeSelection(id, receipt); err != nil {
+		return nil, err
+	}
+	return j, nil
+}
+
+func loadMigrationJournal(path string, id MigrationIdentity) (*MigrationJournal, error) {
 	if !validMigrationIdentity(id) {
 		return nil, errors.New("invalid migration identity")
 	}
@@ -188,25 +217,31 @@ func OpenMigrationJournal(path string, id MigrationIdentity) (*MigrationJournal,
 	if err != nil {
 		return nil, err
 	}
-	var r MigrationRecord
-	if err = json.Unmarshal(raw, &r); err != nil {
+	r, err := decodeMigrationRecord(raw)
+	if err != nil {
 		return nil, err
-	}
-	canonical, err := json.Marshal(r)
-	if err != nil || !bytes.Equal(canonical, raw) {
-		return nil, errors.New("noncanonical or unknown journal data")
 	}
 	if err = validateMigrationRecord(r, id); err != nil {
 		return nil, err
 	}
-	j := &MigrationJournal{path: path, record: r}
-	if !migrationTerminal(r.History[len(r.History)-1].Phase) {
-		r.History = append(r.History, MigrationEntry{Phase: MigrationInterrupted, Reason: "OWNER_RESTARTED"})
-		if err = j.commit(r); err != nil {
-			return nil, err
-		}
+	return &MigrationJournal{path: path, record: r}, nil
+}
+
+// Decode the canonical, bounded journal without opening or recovering it.
+// Callers must also validate the decoded record against their expected identity.
+func decodeMigrationRecord(raw []byte) (MigrationRecord, error) {
+	if len(raw) == 0 || len(raw) > maxMigrationJournalBytes {
+		return MigrationRecord{}, errors.New("invalid migration journal size")
 	}
-	return j, nil
+	var r MigrationRecord
+	if err := json.Unmarshal(raw, &r); err != nil {
+		return MigrationRecord{}, err
+	}
+	canonical, err := json.Marshal(r)
+	if err != nil || !bytes.Equal(canonical, raw) {
+		return MigrationRecord{}, errors.New("noncanonical or unknown journal data")
+	}
+	return r, nil
 }
 
 // readMigrationJournalFile bounds reads and rejects nonregular or replaced paths.

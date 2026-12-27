@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"testing"
 	"strings"
+	"testing"
 )
 
 func TestVerifyTextIndex(t *testing.T) {
@@ -60,7 +60,7 @@ func TestVerifierRC103FileAndSection(t *testing.T) {
 	const section = `{"_index":"demo-code","_source":{"ax_path":"a.txt","ax_paths":["a.txt"],"ax_file":"fixture-id","ax_run":"fixture-run","ax_format":"txt-prose","ax_locator":"s0","start_line":1,"end_line":1,"body":"marker"}}`
 	for _, tc := range []struct {
 		name, first, second, approved string
-		ok bool
+		ok                            bool
 	}{
 		{"exact pair", file, section, "marker", true},
 		{"reverse order", section, file, "marker", true},
@@ -79,8 +79,48 @@ func TestVerifierRC103FileAndSection(t *testing.T) {
 			defer server.Close()
 			hash := sha256.Sum256([]byte(tc.approved))
 			v := TextIndexVerifier{Expected: map[string]string{"a.txt": hex.EncodeToString(hash[:])}}
-			err := v.Verify(context.Background(), BuildTarget{Workspace:"a",Index:"demo-code",Endpoint:server.URL,Generation:1})
-			if (err == nil) != tc.ok { t.Fatalf("ok=%v err=%v",tc.ok,err) }
+			err := v.Verify(context.Background(), BuildTarget{Workspace: "a", Index: "demo-code", Endpoint: server.URL, Generation: 1})
+			if (err == nil) != tc.ok {
+				t.Fatalf("ok=%v err=%v", tc.ok, err)
+			}
+		})
+	}
+}
+
+// The migration-only path admits an exact full section, not split, transformed
+// or falsely labelled text. Normal builds still use the single-line gate.
+func TestVerifierMigrationWholeSectionLineRange(t *testing.T) {
+	const file = `{"_index":"demo-code","_source":{"ax_path":"a.txt","ax_paths":["a.txt"],"ax_file":"fixture-id","ax_run":"fixture-run","ax_format":"txt-prose","ax_locator":"file"}}`
+	const approved = "heading\n\nanswer"
+	for _, tc := range []struct {
+		name, body    string
+		start, end    int
+		migration, ok bool
+	}{
+		{"migration-full-section", approved, 1, 3, true, true},
+		{"normal-build-still-rejects", approved, 1, 3, false, false},
+		{"wrong-end", approved, 1, 1, true, false},
+		{"wrong-start", approved, 2, 4, true, false},
+		{"changed-bytes", "heading\n\nchanged", 1, 3, true, false},
+		{"truncated-body", "heading\nanswer", 1, 2, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				fmt.Fprintf(w, `{"hits":{"total":{"value":2,"relation":"eq"},"hits":[%s,{"_index":"demo-code","_source":{"ax_path":"a.txt","ax_paths":["a.txt"],"ax_file":"fixture-id","ax_run":"fixture-run","ax_format":"txt-prose","ax_locator":"s0","start_line":%d,"end_line":%d,"body":%q}}]}}`, file, tc.start, tc.end, tc.body)
+			}))
+			defer server.Close()
+			hash := sha256.Sum256([]byte(approved))
+			v := TextIndexVerifier{Expected: map[string]string{"a.txt": hex.EncodeToString(hash[:])}}
+			target := BuildTarget{Workspace: "a", Index: "demo-code", Endpoint: server.URL, Generation: 1}
+			var err error
+			if tc.migration {
+				err = v.verify(context.Background(), target, true)
+			} else {
+				err = v.Verify(context.Background(), target)
+			}
+			if (err == nil) != tc.ok {
+				t.Fatalf("ok=%v err=%v", tc.ok, err)
+			}
 		})
 	}
 }

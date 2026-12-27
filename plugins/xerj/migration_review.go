@@ -78,16 +78,26 @@ func (j *MigrationJournal) PrepareMigrationReview(id MigrationIdentity, revision
 		j.fault = true
 		return MigrationReview{}, fmt.Errorf("%w: disk history differs from acknowledged record", ErrMigrationJournalUnavailable)
 	}
+	return migrationReviewFromRecord(id, j.record, raw, evidence)
+}
+
+// migrationReviewFromRecord is shared by the live journal and the offline
+// artifact verifier. Callers must validate the record and canonical bytes.
+func migrationReviewFromRecord(id MigrationIdentity, record MigrationRecord, raw []byte, evidence []MigrationPhaseEvidence) (MigrationReview, error) {
+	if len(record.History) != 6 || record.History[5].Phase != MigrationReadyForApproval || len(evidence) != 5 {
+		return MigrationReview{}, errors.New("migration not ready for this review")
+	}
 	for i, e := range evidence {
 		hash, err := MigrationPhaseEvidenceSHA256(id, uint64(i+1), e)
 		if err != nil {
 			return MigrationReview{}, err
 		}
-		if hash != j.record.History[i+1].EvidenceSHA256 {
+		if hash != record.History[i+1].EvidenceSHA256 {
 			return MigrationReview{}, errors.New("migration phase report digest mismatch")
 		}
 	}
-	r := MigrationReview{Identity: id, Revision: revision, JournalSHA256: fmt.Sprintf("%x", sha256.Sum256(raw)), CandidateSHA256: evidence[4].CandidateSHA256}
+	r := MigrationReview{Identity: id, Revision: uint64(len(record.History)), JournalSHA256: fmt.Sprintf("%x", sha256.Sum256(raw)), CandidateSHA256: evidence[4].CandidateSHA256}
+	var err error
 	r.ReviewSHA256, err = migrationReviewHash(struct {
 		Kind   string          `json:"kind"`
 		Review MigrationReview `json:"review"`

@@ -210,6 +210,28 @@ func writeArchive(c *Config, stage, target string, entries []string) ([]string, 
 	if key == nil && !strings.HasPrefix(target, "linux-") {
 		return nil, nil
 	}
+	// Linux archives are also consumed by the standalone shell installer.
+	// Its preflight deliberately admits only regular files and directories;
+	// reject incompatible inputs at build time, not after distribution.
+	if strings.HasPrefix(target, "linux-") {
+		for _, entry := range entries {
+			if err := filepath.WalkDir(filepath.Join(stage, entry), func(path string, d os.DirEntry, err error) error {
+				if err != nil {
+					return err
+				}
+				info, err := d.Info()
+				if err != nil {
+					return err
+				}
+				if !info.IsDir() && !info.Mode().IsRegular() {
+					return fmt.Errorf("Linux archive must contain only regular files and directories: %s", path)
+				}
+				return nil
+			}); err != nil {
+				return nil, err
+			}
+		}
+	}
 	if key != nil && strings.HasPrefix(target, "darwin-") && c.leavesAppUnsigned() {
 		warnUnsignedUpdate(c, target, entries)
 	}

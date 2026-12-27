@@ -5,6 +5,7 @@ package update
 
 import (
 	"archive/tar"
+	"bufio"
 	"compress/gzip"
 	"crypto/ed25519"
 	"encoding/base64"
@@ -241,10 +242,15 @@ var MaxUnpackedSize int64 = 8 << 30
 // through a link another entry made, as a check of each link's text alone
 // would let a chain of them do.
 func ExtractArchive(r io.Reader, dir string) error {
-	gz, err := gzip.NewReader(r)
+	// Preserve the boundary of the single gzip member emitted by WriteArchive.
+	// The buffered reader implements io.ByteReader, so Multistream(false)
+	// stops at the end of that member rather than silently consuming another.
+	compressed := bufio.NewReader(r)
+	gz, err := gzip.NewReader(compressed)
 	if err != nil {
 		return err
 	}
+	gz.Multistream(false)
 	defer gz.Close()
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
@@ -254,11 +260,37 @@ func ExtractArchive(r io.Reader, dir string) error {
 		return err
 	}
 	defer root.Close()
-	tr := tar.NewReader(gz)
+	tarBytes := &archiveByteReader{Reader: gz}
+	tr := tar.NewReader(tarBytes)
 	var written int64
 	for {
+		before := tarBytes.read
+		tarBytes.allZero = true
 		hdr, err := tr.Next()
+		endedWithZeros := tarBytes.allZero
+		tarBytes.allZero = false // file data does not need checking
 		if err == io.EOF {
+			// archive/tar also accepts EOF with zero or one end block. Our
+			// writer always emits two 512-byte zero blocks after entry padding.
+			const blockSize = 512
+			padding := (blockSize - before%blockSize) % blockSize
+			if !endedWithZeros || tarBytes.read-before != padding+2*blockSize {
+				return errors.New("incomplete update tar terminator")
+			}
+			// A tar terminator precedes the gzip CRC and size trailer.
+			// Require verified gzip EOF without draining unbounded extra data.
+			var tail [1]byte
+			if n, err := io.ReadFull(gz, tail[:]); n != 0 {
+				return errors.New("unexpected data after update tar archive")
+			} else if err != io.EOF {
+				return fmt.Errorf("invalid update gzip trailer: %w", err)
+			}
+			// Even an empty appended gzip member is not canonical.
+			if _, err := compressed.Peek(1); err == nil {
+				return errors.New("unexpected data after update gzip member")
+			} else if err != io.EOF {
+				return fmt.Errorf("invalid update archive boundary: %w", err)
+			}
 			return nil
 		}
 		if err != nil {
@@ -312,6 +344,29 @@ func ExtractArchive(r io.Reader, dir string) error {
 			return fmt.Errorf("unsupported entry in update archive: %q", hdr.Name)
 		}
 	}
+}
+
+// archiveByteReader tracks decompressed bytes without buffering the payload.
+type archiveByteReader struct {
+	io.Reader
+	read    int64
+	allZero bool
+}
+
+func (r *archiveByteReader) Read(p []byte) (int, error) {
+	n, err := r.Reader.Read(p)
+	r.read += int64(n)
+	// During Next only, distinguish actual zero end blocks from an orphan
+	// extension header consuming the same number of bytes.
+	if r.allZero {
+		for _, b := range p[:n] {
+			if b != 0 {
+				r.allZero = false
+				break
+			}
+		}
+	}
+	return n, err
 }
 
 // ReleaseNotes returns the section of a Markdown changelog under the

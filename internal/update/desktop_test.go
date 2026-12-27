@@ -60,7 +60,7 @@ func TestRefreshDesktopEntry(t *testing.T) {
 	}
 
 	// Not installed by install.sh: nothing is registered.
-	if err := RefreshDesktopEntry(dir, "my-app"); err != nil {
+	if err := refreshCurrentDesktop(dir, "my-app"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(data, "applications")); err == nil {
@@ -69,7 +69,7 @@ func TestRefreshDesktopEntry(t *testing.T) {
 	os.MkdirAll(filepath.Dir(entryPath), 0o755)
 	other := "[Desktop Entry]\nExec=/opt/my-app/my-app %U\n"
 	os.WriteFile(entryPath, []byte(other), 0o644)
-	if err := RefreshDesktopEntry(dir, "my-app"); err != nil {
+	if err := refreshCurrentDesktop(dir, "my-app"); err != nil {
 		t.Fatal(err)
 	}
 	if got := read(entryPath); got != other {
@@ -78,9 +78,13 @@ func TestRefreshDesktopEntry(t *testing.T) {
 
 	// Installed by install.sh: an update with more file types.
 	os.WriteFile(entryPath, []byte(desktopEntry(entry("application/x-note;"), linked, "my-app")), 0o644)
+	refresh, err := PrepareDesktopRefresh(dir, "my-app")
+	if err != nil || refresh == nil {
+		t.Fatalf("capture desktop registration: %v", err)
+	}
 	os.WriteFile(filepath.Join(dir, "my-app.desktop"), []byte(entry("application/x-note;application/x-todo;")), 0o644)
 	os.WriteFile(filepath.Join(dir, "my-app.xml"), []byte("<note/><todo/>"), 0o644)
-	if err := RefreshDesktopEntry(dir, "my-app"); err != nil {
+	if err := refresh(); err != nil {
 		t.Fatal(err)
 	}
 	want := "[Desktop Entry]\nType=Application\nName=My App\nExec=\"" + linked + "/my-app\" %U\nIcon=" + linked + "/my-app.png\nMimeType=application/x-note;application/x-todo;\n"
@@ -92,11 +96,140 @@ func TestRefreshDesktopEntry(t *testing.T) {
 	}
 
 	// An update without file types.
+	refresh, err = PrepareDesktopRefresh(dir, "my-app")
+	if err != nil || refresh == nil {
+		t.Fatalf("capture desktop registration: %v", err)
+	}
 	os.Remove(filepath.Join(dir, "my-app.xml"))
-	if err := RefreshDesktopEntry(dir, "my-app"); err != nil {
+	if err := refresh(); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(mimePath); err == nil {
 		t.Error("the MIME package of a version without file types stayed")
 	}
+}
+
+func TestDesktopRefreshPreservesUnownedRegistration(t *testing.T) {
+	for _, kind := range []string{"entry-symlink", "action-only", "duplicate-exec", "mime-symlink", "mime-unrelated-removal", "mime-hardlink", "entry-hardlink", "executable-alias"} {
+		t.Run(kind, func(t *testing.T) {
+			data, dir := t.TempDir(), t.TempDir()
+			t.Setenv("XDG_DATA_HOME", data)
+			name := "my-app"
+			exe := filepath.Join(dir, name)
+			entryPath := filepath.Join(data, "applications", name+".desktop")
+			mimePath := filepath.Join(data, "mime", "packages", name+".xml")
+			foreign := filepath.Join(t.TempDir(), "untouched")
+			mustWrite := func(path, value string) {
+				t.Helper()
+				if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte(value), 0644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			read := func(path string) string {
+				t.Helper()
+				b, e := os.ReadFile(path)
+				if e != nil {
+					t.Fatal(e)
+				}
+				return string(b)
+			}
+			link := func(path, target string, hard bool) {
+				t.Helper()
+				if e := os.Remove(path); e != nil && !os.IsNotExist(e) {
+					t.Fatal(e)
+				}
+				var e error
+				if hard {
+					e = os.Link(target, path)
+				} else {
+					e = os.Symlink(target, path)
+				}
+				if e != nil {
+					if errors.Is(e, syscall.Errno(1314)) {
+						t.Skip(e)
+					}
+					t.Fatal(e)
+				}
+			}
+			prior := "[Desktop Entry]\nName=Old\nExec=\"" + exe + "\" %U\n"
+			newEntry := "[Desktop Entry]\nName=New\nExec=my-app %U\n"
+			mustWrite(exe, "binary")
+			mustWrite(filepath.Join(dir, name+".desktop"), newEntry)
+			mustWrite(filepath.Join(dir, name+".xml"), "<old/>")
+			mustWrite(entryPath, prior)
+			mustWrite(mimePath, "<old/>")
+			mustWrite(foreign, "external")
+			switch kind {
+			case "entry-symlink", "entry-hardlink":
+				mustWrite(foreign, prior)
+				link(entryPath, foreign, kind == "entry-hardlink")
+			case "executable-alias":
+				alias := filepath.Join(t.TempDir(), name)
+				if err := os.Link(exe, alias); err != nil {
+					t.Fatal(err)
+				}
+				mustWrite(filepath.Join(filepath.Dir(alias), name+".desktop"), newEntry)
+				mustWrite(filepath.Join(filepath.Dir(alias), name+".xml"), "<alias/>")
+				prior = "[Desktop Entry]\nExec=\"" + alias + "\"\n"
+				mustWrite(entryPath, prior)
+			case "action-only":
+				prior = "[Desktop Entry]\nExec=/other/app\n[Desktop Action Other]\nExec=\"" + exe + "\"\n"
+				mustWrite(entryPath, prior)
+			case "duplicate-exec":
+				prior += "Exec=/other/app\n"
+				mustWrite(entryPath, prior)
+			case "mime-symlink", "mime-hardlink":
+				mustWrite(foreign, "<old/>")
+				link(mimePath, foreign, kind == "mime-hardlink")
+			case "mime-unrelated-removal":
+				mustWrite(mimePath, "<unrelated/>")
+			}
+			refresh, err := PrepareDesktopRefresh(dir, name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if kind == "mime-unrelated-removal" {
+				if err := os.Remove(filepath.Join(dir, name+".xml")); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				mustWrite(filepath.Join(dir, name+".xml"), "<new/>")
+			}
+			if refresh != nil {
+				_ = refresh()
+			}
+			switch kind {
+			case "entry-symlink", "entry-hardlink":
+				if got := read(foreign); got != prior {
+					t.Errorf("external launcher changed: %q", got)
+				}
+				if kind == "entry-symlink" && read(entryPath) != prior {
+					t.Error("linked entry changed")
+				}
+			case "action-only", "duplicate-exec", "executable-alias":
+				if got := read(entryPath); got != prior {
+					t.Errorf("unowned launcher changed: %q", got)
+				}
+			case "mime-symlink", "mime-hardlink":
+				if got := read(foreign); got != "<old/>" {
+					t.Errorf("external MIME changed: %q", got)
+				}
+			case "mime-unrelated-removal":
+				if got := read(mimePath); got != "<unrelated/>" {
+					t.Errorf("unrelated MIME changed: %q", got)
+				}
+			}
+		})
+	}
+}
+
+func refreshCurrentDesktop(dir, name string) error {
+	refresh, err := PrepareDesktopRefresh(dir, name)
+	if err != nil || refresh == nil {
+		return err
+	}
+	return refresh()
 }

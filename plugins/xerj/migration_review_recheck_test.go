@@ -7,12 +7,36 @@ import (
 	"testing"
 )
 
+// writeMigrationSnapshotFixture creates known test data, independently of the
+// Linux-only production copy operation (covered by migration_copy_linux_test.go).
+// Review and selection tests consume the resulting tree fingerprints, so the
+// fixture must also compile on platforms without the managed copy implementation.
+func writeMigrationSnapshotFixture(t *testing.T, root string) {
+	t.Helper()
+	for _, dir := range []string{"empty", "nested"} {
+		if err := os.Mkdir(filepath.Join(root, dir), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, data := range map[string]string{"fixture": "unchanged", filepath.Join("nested", "data"): "copy bytes"} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func recheckFixture(t *testing.T) (*MigrationJournal, MigrationIdentity, OfflineMigrationPlan, []MigrationPhaseEvidence) {
 	t.Helper()
-	p, base := copyFixture(t)
+	p := migrationPlanFixture(t)
 	ctx := context.Background()
-	if _, err := CopyOfflineMigrationSnapshot(ctx, p.BaselineData, p.CandidateData, base); err != nil {
+	writeMigrationSnapshotFixture(t, p.BaselineData)
+	writeMigrationSnapshotFixture(t, p.CandidateData)
+	base, err := FingerprintOfflineMigrationTree(ctx, p.BaselineData)
+	if err != nil {
 		t.Fatal(err)
+	}
+	if copied, err := FingerprintOfflineMigrationTree(ctx, p.CandidateData); err != nil || copied != base {
+		t.Fatalf("candidate fixture differs from baseline: %q %v", copied, err)
 	}
 	// The candidate has its own distinct post-rebuild bytes.
 	if err := os.WriteFile(filepath.Join(p.CandidateData, "new-index"), []byte("rebuilt fixture"), 0600); err != nil {
@@ -105,6 +129,7 @@ func TestRevalidatedMigrationReviewRejectsDrift(t *testing.T) {
 		})
 	}
 }
+
 func TestMigrationPlanDigestBindsPaths(t *testing.T) {
 	p := migrationPlanFixture(t)
 	a, err := MigrationPlanSHA256(p)
