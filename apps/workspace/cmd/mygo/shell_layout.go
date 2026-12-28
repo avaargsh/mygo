@@ -50,7 +50,7 @@ func (s *shell) view(c *ui.Context) {
 				s.renderSessionManager(c, snapshot)
 			}
 			ui.Column(c.Key("content-area")).Role(ui.RoleMain).Label("Content area").
-				Grow(1).MinHeight(0).MinWidth(0).Gap(spaceControl).Children(func() {
+				Grow(1).AlignSelf(ui.Stretch).MinHeight(0).MinWidth(0).Gap(spaceControl).Children(func() {
 				s.renderContentToolbar(c)
 				s.renderNode(c, snapshot, snapshot.Layout)
 			})
@@ -179,9 +179,9 @@ func (s *shell) renderStatusBar(c *ui.Context, snapshot core.WorkspaceSnapshot) 
 	}
 	ui.Row(c.Key("status-bar")).Role(ui.RoleStatus).Label("Status bar").Gap(spaceControl).Padding(4).
 		Background(c.Theme().Surface).Radius(radiusPane).Children(func() {
-			ui.Text(c, message).FontSize(fontSmall).TextColor(c.Theme().TextMuted)
-			if s.status != "" {
-				ui.Text(c, s.status).FontSize(fontSmall)
-			}
-		})
+		ui.Text(c, message).FontSize(fontSmall).TextColor(c.Theme().TextMuted)
+		if s.status != "" {
+			ui.Text(c, s.status).FontSize(fontSmall)
+		}
+	})
 }
