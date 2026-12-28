@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/apps/workspace/adapters/model"
 	"github.com/egoist/mygo/apps/workspace/core"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/markdown"
 )
 
 // chatViewSession owns UI drafts; only model.ChatSession crosses threads.
@@ -27,6 +28,7 @@ type chatViewSession struct {
 	confirmConnection bool
 	searchExcerpt     *chatSearchExcerpt
 	searchExcerptOpen bool
+	markdown          markdown.Options
 }
 
 func (s *shell) chatSession() *chatViewSession {
@@ -92,6 +94,12 @@ func (s *shell) renderChat(c *ui.Context, snapshot core.WorkspaceSnapshot, paneI
 		return
 	}
 	state := ch.chat.Snapshot()
+	// Model output is untrusted. Use the existing native renderer, but
+	// keep image loading, custom HTML, task mutation and link navigation off.
+	ch.markdown.OnLink = func(string) {
+		s.status = "Assistant links are not opened here; copy the address to review it."
+	}
+	ch.markdown.Reveal = &markdown.Reveal{Unit: markdown.AtOnce, Fade: -1}
 	ui.Text(c, "Model chat").Bold()
 	if ch.boundEndpoint == "" {
 		ui.TextInput(c.Key("chat-endpoint"), &ch.endpoint).Label("Chat completions endpoint").Placeholder("https://host/v1/chat/completions")
@@ -135,15 +143,19 @@ func (s *shell) renderChat(c *ui.Context, snapshot core.WorkspaceSnapshot, paneI
 		s.renderChatSearchExcerpt(c, ch)
 	}
 	ui.Scroll(c).Grow(1).MinHeight(0).Children(func() {
-		ui.Text(c, "Send includes your prompt, completed chat history, and any attached excerpt. Chat archives are explicit local plaintext and exclude credentials and unsent drafts.").FontSize(fontSmall)
+		ui.Text(c, "Send includes your prompt, completed chat history, and any attached excerpt. Chat archives are explicit local plaintext and exclude credentials and unsent drafts. Assistant links and images are not opened here.").FontSize(fontSmall)
 		ui.Column(c).Gap(spaceSection).Children(func() {
 			for i, turn := range state.Turns {
-				ui.Column(c.Key("turn-"+strconv.Itoa(i))).Gap(4).Children(func() {
+				ui.Column(c.Key("turn-" + strconv.Itoa(i))).Gap(4).Children(func() {
 					ui.Text(c, "You").Bold()
-					ui.Text(c, turn.User)
+					ui.Text(c, turn.User).Selectable()
 					ui.Text(c, "Assistant · "+string(turn.State)).Bold()
 					if turn.Assistant != "" {
-						ui.Text(c, turn.Assistant)
+						if turn.State == model.ChatRunning || turn.State == model.ChatStopping {
+							markdown.Stream(c, turn.Assistant, &ch.markdown)
+						} else {
+							markdown.View(c, turn.Assistant, &ch.markdown)
+						}
 					}
 					if turn.FinishReason != "" {
 						ui.Text(c, "Finish: "+turn.FinishReason).FontSize(fontSmall)
