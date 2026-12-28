@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
@@ -29,6 +28,8 @@ type chatViewSession struct {
 	searchExcerpt     *chatSearchExcerpt
 	searchExcerptOpen bool
 	markdown          markdown.Options
+	transcript        ui.ListState
+	controlsHidden    bool
 }
 
 func (s *shell) chatSession() *chatViewSession {
@@ -81,6 +82,7 @@ func (s *shell) clearChat(ch *chatViewSession) {
 		return
 	}
 	ch.boundEndpoint, ch.boundModel, ch.apiKey = "", "", ""
+	ch.transcript = ui.ListState{}
 	ch.draft = ""
 	ch.searchExcerpt, ch.searchExcerptOpen = nil, false
 	ch.archiveConfirm, ch.confirmConnection = false, false
@@ -94,12 +96,68 @@ func (s *shell) renderChat(c *ui.Context, snapshot core.WorkspaceSnapshot, paneI
 		return
 	}
 	state := ch.chat.Snapshot()
+	if state.Active {
+		c.After(100 * time.Millisecond)
+	}
 	// Model output is untrusted. Use the existing native renderer, but
 	// keep image loading, custom HTML, task mutation and link navigation off.
 	ch.markdown.OnLink = func(string) {
 		s.status = "Assistant links are not opened here; copy the address to review it."
 	}
 	ch.markdown.Reveal = &markdown.Reveal{Unit: markdown.AtOnce, Fade: -1}
+	// Keep the composer reachable even in a short split pane without
+	// letting fixed connection controls consume the transcript viewport.
+	if !ch.controlsHidden {
+		maxControlsHeight := float32(72)
+		if _, height := c.Size(); height < 780 {
+			maxControlsHeight = 48
+		}
+		ui.Scroll(c.Key("chat-controls")).Label("Chat controls").MaxHeightPercent(maxControlsHeight).MinHeight(0).MinWidth(0).Shrink(0).Children(func() {
+			ui.Column(c).Gap(spaceControl).MinWidth(0).Children(func() {
+				s.renderChatControls(c, ch, state)
+			})
+		})
+	}
+	ch.transcript.FollowEnd = true
+	ui.Row(c).AlignItems(ui.Center).Gap(spaceControl).Wrap().Children(func() {
+		ui.Text(c, "Conversation").Bold()
+		toggle := "Hide chat controls"
+		if ch.controlsHidden {
+			toggle = "Show chat controls"
+		}
+		ui.Button(c.Key("chat-controls-toggle"), toggle).OnClick(func() { ch.controlsHidden = !ch.controlsHidden })
+		if ch.controlsHidden && state.Active {
+			ui.Button(c, "Stop generation").OnClick(func() { ch.chat.Cancel() })
+		}
+		ui.Spacer(c)
+		ui.Button(c, "Latest reply").Disabled(len(state.Turns) == 0 || ch.transcript.AtEnd()).OnClick(func() { ch.transcript.ScrollToEnd() })
+	})
+	ui.List(c.Key("chat-transcript"), &ch.transcript, len(state.Turns)).Label("Chat transcript").Grow(1).Basis(0).MinHeight(0).MinWidth(0).Gap(spaceSection).Rows(func(row ui.ListRow) {
+		c := row.Context
+		turn := state.Turns[row.Index]
+		ui.Column(c).Gap(4).MinWidth(0).Children(func() {
+			ui.Text(c, "You").Bold()
+			ui.Text(c, turn.User).Selectable()
+			ui.Text(c, "Assistant · "+string(turn.State)).Bold()
+			if turn.Assistant != "" {
+				if turn.State == model.ChatRunning || turn.State == model.ChatStopping {
+					markdown.Stream(c, turn.Assistant, &ch.markdown)
+				} else {
+					markdown.View(c, turn.Assistant, &ch.markdown)
+				}
+			}
+			if turn.FinishReason != "" {
+				ui.Text(c, "Finish: "+turn.FinishReason).FontSize(fontSmall)
+			}
+			if turn.State == model.ChatFailed || turn.State == model.ChatCanceled {
+				ui.Text(c, "Incomplete reply; this turn is excluded from future requests.").FontSize(fontSmall)
+			}
+			ui.Divider(c)
+		})
+	})
+}
+
+func (s *shell) renderChatControls(c *ui.Context, ch *chatViewSession, state model.ChatSnapshot) {
 	ui.Text(c, "Model chat").Bold()
 	if ch.boundEndpoint == "" {
 		ui.TextInput(c.Key("chat-endpoint"), &ch.endpoint).Label("Chat completions endpoint").Placeholder("https://host/v1/chat/completions")
@@ -110,7 +168,6 @@ func (s *shell) renderChat(c *ui.Context, snapshot core.WorkspaceSnapshot, paneI
 	}
 	// Keep input and send controls ahead of the flexible transcript in a split pane.
 	if state.Active {
-		c.After(100 * time.Millisecond)
 		ui.Text(c, "Generation active")
 		ui.Button(c, "Stop generation").OnClick(func() { ch.chat.Cancel() })
 	} else {
@@ -142,32 +199,7 @@ func (s *shell) renderChat(c *ui.Context, snapshot core.WorkspaceSnapshot, paneI
 		})
 		s.renderChatSearchExcerpt(c, ch)
 	}
-	ui.Scroll(c).Grow(1).MinHeight(0).Children(func() {
-		ui.Text(c, "Send includes your prompt, completed chat history, and any attached excerpt. Chat archives are explicit local plaintext and exclude credentials and unsent drafts. Assistant links and images are not opened here.").FontSize(fontSmall)
-		ui.Column(c).Gap(spaceSection).Children(func() {
-			for i, turn := range state.Turns {
-				ui.Column(c.Key("turn-" + strconv.Itoa(i))).Gap(4).Children(func() {
-					ui.Text(c, "You").Bold()
-					ui.Text(c, turn.User).Selectable()
-					ui.Text(c, "Assistant · "+string(turn.State)).Bold()
-					if turn.Assistant != "" {
-						if turn.State == model.ChatRunning || turn.State == model.ChatStopping {
-							markdown.Stream(c, turn.Assistant, &ch.markdown)
-						} else {
-							markdown.View(c, turn.Assistant, &ch.markdown)
-						}
-					}
-					if turn.FinishReason != "" {
-						ui.Text(c, "Finish: "+turn.FinishReason).FontSize(fontSmall)
-					}
-					if turn.State == model.ChatFailed || turn.State == model.ChatCanceled {
-						ui.Text(c, "Incomplete reply; this turn is excluded from future requests.").FontSize(fontSmall)
-					}
-					ui.Divider(c)
-				})
-			}
-		})
-	})
+	ui.Text(c, "Send includes your prompt, completed chat history, and any attached excerpt. Chat archives are explicit local plaintext and exclude credentials and unsent drafts. Assistant links and images are not opened here.").FontSize(fontSmall)
 }
 
 // Poll only while the worker is active. The UI owns its drafts and never
@@ -205,6 +237,7 @@ func (s *shell) loadChatArchive(ch *chatViewSession) {
 		s.status = "Chat archive load failed: " + err.Error()
 		return
 	}
+	ch.transcript = ui.ListState{}
 	ch.endpoint, ch.modelName = endpoint, modelName
 	ch.boundEndpoint, ch.boundModel = endpoint, modelName
 	ch.archiveConfirm, ch.confirmConnection = false, true
